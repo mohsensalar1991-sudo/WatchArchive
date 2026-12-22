@@ -1047,6 +1047,68 @@ function testStyleCssOrganized() {
   }
 }
 
+// ── تست‌ها (v4.18.2 — مرتب‌سازی ui.js) ──────────────────────
+
+// فهرست تابع‌های top-level و window exportهای ui.js — نباید در بازچینش گم شوند
+const UI_JS_TOP_FUNCTIONS = ['buildPosterHtml', 'buildImdbBadgeHtml', 'buildMyRatingHtml', 'buildGenreTagsHtml', 'renderItemCard', 'updateFilterStatusBox', 'prepareAndRenderWatched', '_updateWatchedResultsBanner', 'prepareAndRenderWatchlist', '_updateWatchlistResultsBanner', 'createNewCollection', 'loadCollectionsList', 'selectCollection', 'renderCurrentCollectionItems', 'deleteCurrentCollection', 'addItemToCollection', '_sdBarRow', '_sdStatLine', '_sdPanel', '_computeStatsData', '_sdHeroRow', '_sdInsight', '_sdComposition', '_sdRatingAndGenres', '_sdCountries', '_sdGapsPanel', '_sdRewatchPanel', '_sdPacePanel', '_sdTimeline', '_sdTopLists', 'getStatsPanelPlan', 'renderStats', 'checkBackupReminder', 'openOverlay', 'closeOverlay', 'closeTopOverlay', 'setupActorStripScroll', '_afterFormatChange', '_fmtBytes', 'updateDatePreview', 'refreshSettingsLive', 'renderStatsPanelsSetting', 'moveStatsPanel', 'toggleStatsPanel', '_applySettingsEverywhere', 'resetSettingsSection', 'exportSettingsOnly', 'importSettingsFile', 'copyDiagnostics', '_spNorm', 'setupSettingsPanel', 'setupScrollToTopButton', 'generateLinkedNames', 'checkAndRenderNewSeasons', '_resetAllFilterState', 'updateBulkUI', 'runSilentHealer', 'renderWatchlistBests', 'renderWatchQueue', 'renderTrash', '_trashCardHtml', 'restoreFromTrash', 'deleteForever', 'getPopularNotes', 'renderActorSearchResults', 'fetchActorDetails', 'fetchActorFilmography', 'renderActorsTab', '_silentGenderFixer', 'renderActorCard', '_ebBindList', '_ebCopyEntry'];
+const UI_JS_WINDOW_EXPORTS = ['exitFocusView', 'exitWatchlistFocusView', 'filterCollectionsNav', 'applyCollectionFilter', 'editCurrentCollectionName', 'removeFromCurrentCollection', 'openCollectionModal', 'closeCollectionModal', 'dismissBackupAlert', 'markAsWatched', 'closeMarkWatchedModal', 'submitMarkWatched', 'toggleReWatch', 'openEditModal', 'closeModal', 'openItemPreview', 'closeItemPreview', 'previewEditItem', 'previewGoToFullList', 'scrollToTop', 'saveSetting', 'openSettingFocus', 'spClearDirty', 'clearAllData', 'refreshItemData', 'openImageModal', 'closeImageModal', 'filterByPerson', 'performQuickCheck', 'filterByGenreClick', 'exportCSV', 'moveToWatchlistForNewSeason', 'ignoreSeriesUpdate', 'switchWatchlistTab', 'clearAllFilters', 'toggleBulkMode', 'handleBulkSelect', 'bulkDelete', 'bulkAddToCollection', 'openRandomPicker', 'closeRandomModal', 'pickRandomMovie', 'runDrArchive', 'fixHealthIssue', 'filterByCountryUI', 'filterByRatingUI', 'statsDrillDown', 'toggleWatchQueue', 'moveQueueItem', 'pinQueueToTop', 'handleNoteSuggestions', 'handleModalNoteSuggestions', 'searchAndAddActor', 'confirmAddActor', 'applyActorFilters', 'addFilmFromActorCard', 'refreshActorData', 'deleteActor', 'renderUpdateLogCard', 'openErrorBoundaryPanel', 'closeErrorBoundaryPanel', 'ebApplyFilter', 'ebRender', 'ebCopyForClaude', 'ebClearAll'];
+
+function testUiJsOrganized() {
+  const src = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  // ۱) آکولادها متعادل
+  const openB = (src.match(/\{/g) || []).length;
+  const closeB = (src.match(/\}/g) || []).length;
+  if (openB !== closeB) throw new Error(`ui.js: آکولادها نامتعادل‌اند — ${openB} باز در برابر ${closeB} بسته (v4.18.2)`);
+  // ۲) سربرگ بخش‌ها با قالب یک‌دست: // ===== N. title =====
+  const headerRe = /^\/\/ ===== (\d+)\. (.+?) =====\s*$/gm;
+  const headers = [];
+  let m;
+  while ((m = headerRe.exec(src))) headers.push({ n: parseInt(m[1], 10), title: m[2].trim(), idx: m.index });
+  if (headers.length < 12) throw new Error(`ui.js: باید حداقل ۱۲ بخش سربرگ‌دار باشد — الان ${headers.length} بخش (v4.18.2)`);
+  headers.forEach((h, i) => {
+    if (h.n !== i + 1) throw new Error(`ui.js: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.2)`);
+  });
+  // ۳) فهرست مطالب (بلوک // TOC ... // TOC) بالای فایل و دقیقاً مطابق سربرگ‌ها
+  const tocM = src.match(/\/\/ TOC\r?\n([\s\S]*?)\r?\n\/\/ TOC\b/);
+  if (!tocM) throw new Error('ui.js: فهرست مطالب (بلوک // TOC ... // TOC) بالای فایل نیست (v4.18.2)');
+  if (tocM.index > headers[0].idx) throw new Error('ui.js: فهرست مطالب باید قبل از اولین سربرگ بخش باشد (v4.18.2)');
+  const toc = tocM[1].split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const mm = l.replace(/^\/\/\s*/, '').match(/^(\d+)\. (.+)$/);
+    return mm ? { n: parseInt(mm[1], 10), title: mm[2].trim() } : null;
+  }).filter(Boolean);
+  if (toc.length !== headers.length) throw new Error(`ui.js: تعداد فهرست مطالب (${toc.length}) با سربرگ‌ها (${headers.length}) نمی‌خواند (v4.18.2)`);
+  toc.forEach((t, i) => {
+    if (t.n !== headers[i].n || t.title !== headers[i].title) {
+      throw new Error(`ui.js: فهرست مطالب با سربرگ ${i + 1} نمی‌خواند — «${t.title}» در برابر «${headers[i].title}» (v4.18.2)`);
+    }
+  });
+  // ۴) هیچ بخشی خالی نیست (بعد از هر سربرگ، دست‌کم یک خط کد غیرکامنت تا سربرگ بعدی)
+  headers.forEach((h, i) => {
+    const start = src.indexOf('\n', h.idx) + 1;
+    const end = i + 1 < headers.length ? headers[i + 1].idx : src.length;
+    const body = src.slice(start, end);
+    const hasCode = body.split(/\r?\n/).some(line => {
+      const t = line.trim();
+      return t && !t.startsWith('//') && !t.startsWith('/*') && !t.startsWith('*') && !t.startsWith('*/');
+    });
+    if (!hasCode) throw new Error(`ui.js: بخش ${h.n} («${h.title}») هیچ کدی ندارد (v4.18.2)`);
+  });
+}
+
+function testUiJsFunctionsPreserved() {
+  const src = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const missing = UI_JS_TOP_FUNCTIONS.filter(name => !new RegExp(`^(?:async\\s+)?function\\s+${name}\\s*\\(`, 'm').test(src));
+  if (missing.length) throw new Error(`ui.js: این تابع‌های top-level در بازچینش گم شدند — ${missing.join('، ')} (v4.18.2)`);
+  const total = (src.match(/^(?:async\s+)?function\s+[A-Za-z0-9_$]+\s*\(/gm) || []).length;
+  if (total < UI_JS_TOP_FUNCTIONS.length) throw new Error(`ui.js: تعداد تابع‌های top-level (${total}) از ${UI_JS_TOP_FUNCTIONS.length} کمتر است (v4.18.2)`);
+}
+
+function testUiJsWindowExportsPreserved() {
+  const src = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const missing = UI_JS_WINDOW_EXPORTS.filter(name => !new RegExp(`window\\.${name}\\s*=`).test(src));
+  if (missing.length) throw new Error(`ui.js: این window exportها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.2)`);
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1075,7 +1137,10 @@ const tests = [
   ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft],
   ['یکپارچه‌سازی: هیچ inline-style استاتیک در index.html نمانده (کلاس‌ها در style.css)', testNoStaticInlineStylesInHtml],
   ['یکپارچه‌سازی: loadingOverlay/uiLockOverlay هم در موتور overlay (openOverlay/closeOverlay)', testOverlayEngineCoversLoadingAndLock],
-  ['style.css: فهرست مطالب + سربرگ‌های یک‌دست + @media در بخش آخر + انتخابگرها حفظ شده', testStyleCssOrganized]
+  ['style.css: فهرست مطالب + سربرگ‌های یک‌دست + @media در بخش آخر + انتخابگرها حفظ شده', testStyleCssOrganized],
+  ['ui.js: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.2)', testUiJsOrganized],
+  ['ui.js: همهٔ ۷۲ تابع top-level بعد از بازچینش سر جایشان هستند', testUiJsFunctionsPreserved],
+  ['ui.js: همهٔ window exportها بعد از بازچینش سر جایشان هستند', testUiJsWindowExportsPreserved]
 ];
 
 let failed = 0;
