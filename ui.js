@@ -1,4 +1,4 @@
-// APP_VERSION = 4.17.4 //
+// APP_VERSION = 4.17.5 //
 
 // ===============================
 // 🆕 Shared Card-Building Helpers (Phase 2 — یکپارچه‌سازی منطق تکراری)
