@@ -1,4 +1,4 @@
-# APP_VERSION = 4.18.4
+# APP_VERSION = 4.18.5
 import os
 import io
 import json

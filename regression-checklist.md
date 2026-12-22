@@ -4,6 +4,15 @@
 
 ---
 
+## 🟢 v4.18.5 — جابه‌جایی بلوک‌های کد core.js به بخش درستشان (بدون تغییر رفتار)
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۴ تست PASS؛ قبل از جابه‌جایی: تست جای بلوک‌ها FAIL بود)
+- [ ] فیلتر ژانر/چک‌باکس‌های ژانر در فرم افزودن اثر مثل قبل کار کنند (allGenres حالا کنار genreMap است)
+- [ ] ظاهر و رفتار همهٔ بخش‌ها مثل v4.18.4 است
+- [ ] کنسول (F12) خطای تازه ندارد
+
+---
+
 ## 🟢 v4.18.4 — بازچینش core.js (۲۵ بخش + فهرست مطالب، فقط کامنت و بدون تغییر کد)
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۳ تست PASS؛ قبل از بازچینش: تست ساختار core.js FAIL بود)
