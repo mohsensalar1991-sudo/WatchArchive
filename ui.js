@@ -1859,9 +1859,7 @@ function toggleStatsPanel(id, visible) {
 
 // بعد از بازنشانی/ایمپورت: UI + تم + کلاس‌های body + اثرات، همه با هم
 function _applySettingsEverywhere() {
-    loadSettings(); // UI و applyTheme از appSettings (که همین الان ذخیره شد)
-    document.body.classList.toggle('no-posters', appSettings.showPosters === false);
-    document.body.classList.toggle('compact-mode', appSettings.compactMode === true);
+    loadSettings(); // UI و applyTheme و کلاس‌های ظاهری body (_applyAppearanceClasses) از appSettings (که همین الان ذخیره شد)
     spClearDirty('spApiCard');
     renderThemeSelector();
     renderStatsPanelsSetting();

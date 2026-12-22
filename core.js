@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.1';
+const APP_VERSION = '4.16.2';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -743,6 +743,12 @@ function setupGlobalEventListeners() {
 }
 
 
+function _applyAppearanceClasses() {
+    // 🆕 v4.16.2: یک منبع حقیقت برای کلاس‌های ظاهری body (هم بارگذاری، هم ذخیره)
+    document.body.classList.toggle('no-posters', appSettings.showPosters === false);
+    document.body.classList.toggle('compact-mode', appSettings.compactMode === true);
+}
+
 function loadSettings() {
     const saved = localStorage.getItem('mediaArchiveSettings');
     if (saved) {
@@ -757,6 +763,7 @@ function loadSettings() {
         }
     }
     applyTheme(appSettings.theme);
+    _applyAppearanceClasses(); // 🆕 v4.16.2: کلاس‌های ظاهری باید موقع بارگذاری هم اعمال شوند (نه فقط هنگام تغییر سوییچ)
     
     // تنظیم مقادیر در UI
     document.getElementById('settingWatchlistThreshold').value = appSettings.watchlistBestsThreshold || 8.0;
@@ -901,11 +908,7 @@ window.saveAppearanceSettings = () => {
     appSettings.showPosters = showPosters;
     appSettings.compactMode = compactMode;
 
-    if(!showPosters) document.body.classList.add('no-posters');
-    else document.body.classList.remove('no-posters');
-
-    if(compactMode) document.body.classList.add('compact-mode');
-    else document.body.classList.remove('compact-mode');
+    _applyAppearanceClasses(); // 🆕 v4.16.2: یک منبع حقیقت برای کلاس‌های ظاهری (هم بارگذاری، هم ذخیره)
 
     saveSettingsToStorage();
 };
