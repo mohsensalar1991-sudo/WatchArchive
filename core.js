@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.17.6';
+const APP_VERSION = '4.18.0';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -463,11 +463,13 @@ function lockUI(message = 'لطفاً صبر کنید...') {
         </div>
     `;
     document.body.appendChild(overlay);
+    openOverlay('uiLockOverlay'); // 🔧 v4.18.0: از موتور overlay (OVERLAY_CONFIG در ui.js)
 }
 
 function unlockUI() {
     const overlay = document.getElementById('uiLockOverlay');
     if (overlay) {
+        closeOverlay('uiLockOverlay'); // 🔧 v4.18.0: از موتور overlay
         overlay.remove();
     }
     document.body.classList.remove('ui-locked'); // باز کردن صفحه
@@ -2041,7 +2043,7 @@ window.importData = (input) => {
 };
 
 async function executeImport(data, shouldReplace) {
-    document.getElementById('loadingOverlay').style.display = 'flex';
+    openOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
     try {
         if (shouldReplace) {
             await db.media.clear();
@@ -2192,7 +2194,7 @@ async function executeImport(data, shouldReplace) {
             if (window.EB) window.EB.capture(err, 'executeImport');
             showToast('خطا در عملیات: ' + err.message, { type: 'error' });
         } finally {
-            document.getElementById('loadingOverlay').style.display = 'none';
+            closeOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
         }
 }
 

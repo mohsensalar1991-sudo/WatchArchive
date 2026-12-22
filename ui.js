@@ -1,4 +1,4 @@
-// APP_VERSION = 4.17.6 //
+// APP_VERSION = 4.18.0 //
 
 // ===============================
 // 🆕 Shared Card-Building Helpers (Phase 2 — یکپارچه‌سازی منطق تکراری)
@@ -1549,6 +1549,10 @@ const OVERLAY_CONFIG = {
     imageModal:       { display: 'block', closeOnBackdrop: true },
     ebPanel:          { display: 'flex',  closeOnBackdrop: true },
     itemPreviewModal: { display: 'block', closeOnBackdrop: true }, // 🆕 v4.0.0
+    // 🔧 v4.18.0 (تکمیل یکپارچه‌سازی): این دو overlay هم به موتور آمدند — با کلیک بیرون بسته نمی‌شوند
+    // و در لیست Escape (closeTopOverlay) نیستند (لودینگ/قفل UI باید تا پایان عملیات بمانند).
+    loadingOverlay:    { display: 'flex',  closeOnBackdrop: false },
+    uiLockOverlay:     { display: 'flex',  closeOnBackdrop: false },
 };
 
 function openOverlay(id) {
@@ -2141,7 +2145,7 @@ window.refreshItemData = async (id) => {
 
     const source = appSettings.dataSource || 'omdb';
     
-    document.getElementById('loadingOverlay').style.display = 'flex';
+    openOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
     try {
         // 🔧 Fix (مانیفیست اصل #۱۳ — Atomic RAM Mutation Pattern):
         // در سراسر این تابع، به‌جای نوشتن مستقیم و تدریجی روی item، همه‌ی مقادیر
@@ -2290,7 +2294,7 @@ window.refreshItemData = async (id) => {
             // 🔧 توجه: از این پس نیازی به پاکسازی item._refreshTmdbId نیست، چون این مقدار
             // دیگر هرگز مستقیماً روی item نوشته نمی‌شود (به متغیر محلی refreshTmdbId
             // تبدیل شد — نگاه کنید به Fix مربوط به مانیفیست اصل #۱۳ در بالا).
-            document.getElementById('loadingOverlay').style.display = 'none';
+            closeOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
         }
 };
 

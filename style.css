@@ -1,4 +1,4 @@
-/* --- APP_VERSION = 4.17.6 --- */
+/* --- APP_VERSION = 4.18.0 --- */
 /* =========================================
    تنظیمات پایه و متغیرها (Core)
 ========================================= */
@@ -192,6 +192,7 @@ input[type=number] { -moz-appearance: textfield; }
 }
 #entryForm { display: flex; flex-direction: column; }
 .form-row { display: flex; gap: var(--space-3); align-items: center; }
+.form-row--split { justify-content: space-between; } /* 🔧 v4.18.0: جای inline-style ردیف عنوان کالکشن‌ها */
 
 input, textarea, select { 
     background: var(--bg-input); border: 1px solid var(--border); color: var(--text-main); 
@@ -493,6 +494,9 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
     font-family: inherit; font-size: var(--font-size-sm); outline: none; cursor: pointer;
 }
 .coll-tools-divider { width: 1px; align-self: stretch; background: var(--border); margin: 0 var(--space-1); }
+/* 🔧 v4.18.0 (تکمیل یکپارچه‌سازی): جای inline-styleهای استاتیک جستجوی کالکشن‌ها */
+.collections-nav-search { margin-bottom: var(--space-3); }
+.collections-filter-search { width: 200px; flex: none; }
 
 .collections-sidebar { width: 250px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-y: auto; padding: var(--space-3); flex-shrink: 0; }
 .collection-viewer { flex: 1; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); display: flex; flex-direction: column; overflow: hidden; }
@@ -822,6 +826,13 @@ input:checked + .slider:before { transform: translateX(26px); }
     color: var(--text-muted); display: none;
 }
 .actors-empty i { display: block; margin-bottom: var(--space-4); }
+/* 🔧 v4.18.0 (تکمیل یکپارچه‌سازی): جای inline-styleهای استاتیک تب بازیگران.
+   انتخابگر `.actors-empty .actors-empty-icon` (0,2,0) عمداً از `.actors-empty i` (0,1,1) قوی‌تر است
+   تا margin-bottom مثل inline قبلی دقیقاً 15px بماند (نه var(--space-4)=16px). */
+.actors-title-icon { color: var(--watchlist-color); }
+.actors-search-icon { color: var(--text-muted); font-size: var(--font-size-sm-alt); }
+.actors-empty .actors-empty-icon { opacity: 0.2; margin-bottom: 15px; color: var(--watchlist-color); }
+.actors-empty-hint { font-size: var(--font-size-sm-alt); margin-top: 10px; display: block; }
 
 /* Individual actor card */
 .actor-card {

@@ -11,6 +11,7 @@
 
 | نسخه | تاریخ | تغییر | بند منشور | تست |
 |---|---|---|---|---|
+| **4.18.0** | 2026-12-22 | **تکمیل یکپارچه‌سازی (MINOR):** `ui.js` `OVERLAY_CONFIG` — `loadingOverlay` و `uiLockOverlay` هم اضافه شدند (`display:'flex'`، `closeOnBackdrop:false`)؛ `core.js`/`ui.js` — `executeImport` و `refreshItemData` به‌جای `getElementById('loadingOverlay').style.display` از `openOverlay('loadingOverlay')`/`closeOverlay('loadingOverlay')` و `lockUI`/`unlockUI` از `openOverlay('uiLockOverlay')`/`closeOverlay('uiLockOverlay')` استفاده می‌کنند؛ `index.html`+`style.css` — آخرین inline-styleهای استاتیک به کلاس رفتند: `form-row--split`، `collections-nav-search`، `collections-filter-search`، `actors-title-icon`، `actors-search-icon`، `actors-empty-hint` و `.actors-empty .actors-empty-icon` (با specificity کافی برای ۱۵px ماندن)؛ `manifesto.md` — bulletهای «فرصت‌های شناخته‌شدهٔ باقی‌مانده» (موتور مودال‌ها/کلاس‌های دکمه) خط خوردند، bullet خلاصهٔ v3.2.0 و یادداشت chart.js اصلاح شدند. **تست خودکار (تست‌اول):** ۲ تست تازه در `tests/run-tests.mjs` — قبل از تغییر ۲ FAIL و ۲۴ PASS، بعد ۲۶ PASS (استاب openOverlay/closeOverlay هم به هارنس اضافه شد) | بند 129 (تکمیل یکپارچه‌سازی: inline-styleهای استاتیک + پوشش کامل موتور overlay) | `node tests/run-tests.mjs` هر ۲۶ تست PASS؛ لودینگ/قفل UI مثل قبل نمایش داده شوند؛ ظاهر تب بازیگران و کالکشن‌ها بدون تغییر؛ Escape/کلیک بیرون لودینگ و قفل را نبندد |
 | **4.17.6** | 2026-12-22 | **جابه‌جایی دکمهٔ «پاک کردن کل دیتابیس» (درخواست محسن):** `index.html` `.actions` — ترتیب جدید (راست→چپ): تاس ← divider ← سپر ← divider ← بک‌آپ ← بازگردانی ← divider ← بمب — دکمهٔ مخرب جدا با divider، آخرِ سمت چپ (قبلاً وسط جفت بک‌آپ/بازگردانی بود)؛ فقط جابه‌جایی DOM، بدون تغییر `onclick` یا کلاس‌ها | بند ۱۲۸ (جابه‌جایی دکمهٔ بمب به انتهای سمت چپ) | `node tests/run-tests.mjs` هر ۲۴ تست PASS؛ ترتیب دکمه‌های هدر؛ بک‌آپ/بازگردانی/پاک کردن مثل قبل کار کنند |
 | **4.17.5** | 2026-12-22 | **دکمهٔ × مودال تصویر:** `index.html:1233` — `onclick="closeImageModal()"` (مثل بقیهٔ مودال‌ها؛ قبلاً هیچ handler نداشت و فقط با کلیک بیرون/Escape بسته می‌شد) — بدون تغییر در موتور overlay | بند ۱۲۷ (وصل‌کردن دکمهٔ × مودال تصویر) | `node tests/run-tests.mjs` هر ۲۳ تست PASS؛ باز کردن تصویر → × می‌بندد؛ کلیک بیرون و Escape مثل قبل |
 | **4.17.4** | 2026-12-22 | **نکته‌های باقی‌ماندهٔ ممیزی (PATCH):** `core.js` `importData` — ریست `input.value` (انتخاب دوبارهٔ همان فایل)؛ `saveBehaviorSettings` — ذخیرهٔ مستقل `defaultTab` با toast «تنظیمات رفتاری ذخیره شد» (بدون اعتبارسنجی فیلدهای نمایشی)؛ هلپرهای مشترک `hasImdbRating`/`imdbRatingText` (شرط چهارگانهٔ Zero Display Rule) و استفاده در `buildImdbBadgeHtml` و هر دو رادار (به‌جای `?? '---'`)؛ `ui.js` — `closeTopOverlay` + هندلر Escape (`!event.defaultPrevented`) برای بستن بالاترین overlay باز (به ترتیب z-index؛ با `.message-overlay` باز دست نمی‌زند)؛ `poster_app.py` — throttle `_set_progress`/`_set_status` با `time.monotonic` (`_ui_update_due`) و `force=True` برای ۱۰۰ نهایی؛ تصمیم: سازگاری با مرورگر قدیمی هرگز (بند ۱۲۶). **تست خودکار (تست‌اول):** ۵ تست تازه در `tests/run-tests.mjs` — قبل از رفع ۵ FAIL و ۱۷ PASS، بعد ۲۲ PASS | بند ۱۲۵ (نکته‌های باقی‌مانده) و ۱۲۶ (تصمیم مرورگر قدیمی) | `node tests/run-tests.mjs` هر ۲۲ تست PASS؛ ایمپورت دوبارهٔ همان فایل؛ تغییر «تب پیش‌فرض شروع» → toast رفتاری؛ آیتم با `imdbRating: ''` → رادار «IMDb: ---»؛ Escape روی هر مودال/پنل باز؛ poster_app روان در آرشیو بزرگ |
@@ -28,6 +29,14 @@
 | **4.16.2** | 2026-12-22 | **باگ ۲:** اعمال کلاس‌های ظاهری body موقع بارگذاری — `core.js` تابع مشترک `_applyAppearanceClasses()` (toggle `no-posters`/`compact-mode`)؛ صدا زدن در `loadSettings()` + جایگزینی همان ۴ خط در `saveAppearanceSettings` | بند ۱۱۲ (اعمال تنظیمات ظاهری در بارگذاری) | پوستر خاموش/فشرده → رفرش → اعمال شوند |
 | **4.16.1** | 2026-12-22 | **باگ ۱:** رفع کرش صفحهٔ آمار با `watchedTo` عددی — `ui.js:956` → `String(i.watchedTo).match(/\d+/)`؛ و یکدست‌شدن ذخیره: `ui.js:1492` → `item.watchedTo = String(item.apiTotalSeasons)` | بند ۱۱۱ (watchedTo همیشه رشته است) | سریال از OMDb + ثبت تماشا با فیلد فصل خالی → باز کردن تب آمار بدون خطا |
 | **4.16.0** | 2026-12-22 | **پایه:** فایل‌های اپ (`index.html`، `core.js`، `ui.js`، `style.css`، `poster_app.py`، `data/` شامل Dexie و FontAwesome 6 و فونت وزیرمتن، `manifesto.md`، `regression-checklist.md`) از `Watch-List` به مخزن مستقل WatchArchive منتقل و نام‌گذاری شد؛ README و `.gitignore` اضافه شد؛ گزارش ممیزی ۱۷ موردی در هاب (`freemilk-uploads/Watch-List/Audit`) نگه داشته شد. هیچ کد یا باگی تغییر نکرد. | — (پایه) | آزمون پایهٔ چک‌لیست: باز کردن `index.html` در Edge/Chrome؛ جستجو؛ مودال‌ها؛ آمار؛ بازیگران؛ کالکشن‌ها؛ سطل آشغال؛ بک‌آپ JSON |
+
+## چک‌لیست v4.18.0
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۲۶ تست PASS؛ قبل از تغییر: هر ۲ تست تازه FAIL بودند)
+- [ ] لودینگ تمام‌صفحه (مثلاً موقع ایمپورت/بروزرسانی دستی) و قفل «لطفاً صبر کنید...» مثل قبل ظاهر و محو شوند؛ کلیک بیرون یا Escape نباید آن‌ها را ببندد
+- [ ] تب بازیگران: آیکن ستارهٔ عنوان، آیکن جستجو، حالت خالی (ستاره + متن راهنما) دقیقاً مثل قبل دیده شوند
+- [ ] تب کالکشن‌ها: ردیف عنوان (عنوان راست/دکمه ساخت لیست چپ)، جستجوی سایدبار و جستجوی داخل لیست دقیقاً مثل قبل چیده شوند
+- [ ] Escape و کلیک بیرون مودال‌ها مثل قبل کار کنند؛ کنسول (F12) خطای تازه‌ای ندارد
 
 ## چک‌لیست v4.17.6
 
@@ -178,7 +187,7 @@
 
 ## چک‌لیست پایهٔ v4.16.0
 
-- [ ] `index.html` در Edge/Chrome (یک مرورگر ثابت) باز می‌شود؛ هدر نسخهٔ جاری (`APP_VERSION` = v4.17.6) را نشان می‌دهد
+- [ ] `index.html` در Edge/Chrome (یک مرورگر ثابت) باز می‌شود؛ هدر نسخهٔ جاری (`APP_VERSION` = v4.18.0) را نشان می‌دهد
 - [ ] افزودن یک فیلم «تماشا شده» و یک سریال «لیست تماشا» کار می‌کند
 - [ ] جستجوی سراسری، جستجوی سریع و فیلتر ژانر/کشور/امتیاز کار می‌کنند
 - [ ] تب‌ها: دیده‌شده‌ها، لیست تماشا، کالکشن‌ها، بازیگران، آمار، تنظیمات، سطل آشغال باز می‌شوند

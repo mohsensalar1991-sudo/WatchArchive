@@ -205,6 +205,10 @@ run(`
   globalThis.loadCollectionsList = () => {};
   globalThis.sortLibrary = () => {};
   globalThis.refreshCurrentTab = () => {};
+  // 🔧 v4.18.0: executeImport حالا loadingOverlay را از موتور overlay (ui.js) باز/بسته می‌کند —
+  // ui.js در هارنس لود نمی‌شود، پس openOverlay/closeOverlay مثل بقیهٔ استاب‌ها لازم‌اند.
+  globalThis.openOverlay = () => {};
+  globalThis.closeOverlay = () => {};
 `);
 
 // ── کمکی‌ها ───────────────────────────────────────────────
