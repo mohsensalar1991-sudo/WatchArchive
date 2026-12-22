@@ -1,4 +1,4 @@
-// APP_VERSION = 4.18.2 //
+// APP_VERSION = 4.18.3 //
 
 // ================================================================
 // WatchArchive — ui.js
@@ -1575,6 +1575,23 @@ window.openEditModal = (id) => {
 
 window.closeModal = () => closeOverlay('editModal');
 
+document.getElementById('editForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = parseInt(document.getElementById('editId').value);
+    const item = mediaLibrary.find(i => i.id === id);
+    if(item) {
+        const editRatVal = document.getElementById('editRating').value;
+        item.myRating = editRatVal !== '' ? parseFloat(editRatVal) : null;
+        item.notes = document.getElementById('editNotes').value.trim();
+        item.imdbLink = document.getElementById('editImdbLink').value.trim();
+        item.watchedTo = document.getElementById('editWatchedTo').value.trim();
+        item.genres = Array.from(document.querySelectorAll('#modalGenreCheckboxes input[name="genres"]:checked')).map(cb => cb.value);
+        await saveData(item, true);
+        closeModal();
+        showToast('ویرایش شد');
+    }
+});
+
 // ===== 8. موتور overlay و پیش‌نمایش آیتم (Overlay engine & item preview) =====
 // === موتور یکپارچه‌ی Overlay/مودال (v3.2.0) ===
 // جایگزین ۶ پیاده‌سازی مجزا (هرکدوم صرفاً style.display دستی، هرکدوم با روش
@@ -1716,22 +1733,6 @@ function closeTopOverlay() {
     }
     return false;
 }
-document.getElementById('editForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const id = parseInt(document.getElementById('editId').value);
-    const item = mediaLibrary.find(i => i.id === id);
-    if(item) {
-        const editRatVal = document.getElementById('editRating').value;
-        item.myRating = editRatVal !== '' ? parseFloat(editRatVal) : null;
-        item.notes = document.getElementById('editNotes').value.trim();
-        item.imdbLink = document.getElementById('editImdbLink').value.trim();
-        item.watchedTo = document.getElementById('editWatchedTo').value.trim();
-        item.genres = Array.from(document.querySelectorAll('#modalGenreCheckboxes input[name="genres"]:checked')).map(cb => cb.value);
-        await saveData(item, true);
-        closeModal();
-        showToast('ویرایش شد');
-    }
-});
 
 document.addEventListener('click', (e) => {
     for (const overlayId in OVERLAY_CONFIG) {
@@ -2033,6 +2034,39 @@ window.openSettingFocus = (targetId) => {
         setTimeout(() => row.classList.remove('sp-flash'), 2400);
         if (el !== row && typeof el.focus === 'function') el.focus({ preventScroll: true });
     });
+};
+
+window.renderUpdateLogCard = (days) => {
+    // 🔧 v4.8.0: بازه از تنظیمات (logReportDays) و داخل <details> تاشو؛ شمارنده روی summary
+    days = days || parseInt(appSettings.logReportDays) || 7;
+    const container = document.getElementById('updateLogContainer');
+    if (!container) return;
+    const countEl = document.getElementById('spLogCount');
+    
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const logs = updateLogsCache.filter(l => l.timestamp >= cutoff);
+    if (countEl) countEl.textContent = logs.length ? `${fmtNum(logs.length)} عملیات در ${fmtNum(days)} روز گذشته` : `بدون گزارش در ${fmtNum(days)} روز گذشته`;
+    
+    if (logs.length === 0) {
+        container.innerHTML = `<div class="sp-log-empty">هیچ گزارشی در ${fmtNum(days)} روز گذشته ثبت نشده است.</div>`;
+        return;
+    }
+
+    container.innerHTML = `
+        <div class="sp-log-scroll">
+            <table class="sp-log-table">
+                <tr><th>تاریخ</th><th>نوع</th><th>عنوان</th><th>توضیح</th><th>وضعیت</th></tr>
+                ${logs.map(l => {
+                    const date = fmtDate(l.timestamp, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+                    const tag = l.updateMethod === 'auto'
+                        ? '<span class="sp-tag sp-tag--auto">خودکار</span>'
+                        : '<span class="sp-tag sp-tag--manual">دستی</span>';
+                    const ok = l.status === 'success';
+                    return `<tr><td>${date}</td><td>${tag}</td><td class="sp-log-title" title="${escapeHtml(l.title)}">${escapeHtml(l.title)}</td><td class="sp-log-note" title="${escapeHtml(l.fieldsUpdated || '')}">${escapeHtml(l.fieldsUpdated || '')}</td><td class="${ok ? 'sp-log-ok' : 'sp-log-fail'}"><i class="fas ${ok ? 'fa-check-circle' : 'fa-times-circle'}"></i></td></tr>`;
+                }).join('')}
+            </table>
+        </div>
+    `;
 };
 
 // نرمال‌سازی کلمه‌به‌کلمه برای جستجوی تنظیمات: نیم‌فاصله هم جداکننده است تا «بک‌آپ» و «بک آپ» یکی باشند؛ مرز کلمه‌ها حفظ می‌شود
@@ -4277,40 +4311,6 @@ window.deleteActor = async (actorId) => {
     showToast(`«${actor.name}» از لیست حذف شد.`, { type: 'info' });
     renderActorsTab();
 };
-
-window.renderUpdateLogCard = (days) => {
-    // 🔧 v4.8.0: بازه از تنظیمات (logReportDays) و داخل <details> تاشو؛ شمارنده روی summary
-    days = days || parseInt(appSettings.logReportDays) || 7;
-    const container = document.getElementById('updateLogContainer');
-    if (!container) return;
-    const countEl = document.getElementById('spLogCount');
-    
-    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    const logs = updateLogsCache.filter(l => l.timestamp >= cutoff);
-    if (countEl) countEl.textContent = logs.length ? `${fmtNum(logs.length)} عملیات در ${fmtNum(days)} روز گذشته` : `بدون گزارش در ${fmtNum(days)} روز گذشته`;
-    
-    if (logs.length === 0) {
-        container.innerHTML = `<div class="sp-log-empty">هیچ گزارشی در ${fmtNum(days)} روز گذشته ثبت نشده است.</div>`;
-        return;
-    }
-
-    container.innerHTML = `
-        <div class="sp-log-scroll">
-            <table class="sp-log-table">
-                <tr><th>تاریخ</th><th>نوع</th><th>عنوان</th><th>توضیح</th><th>وضعیت</th></tr>
-                ${logs.map(l => {
-                    const date = fmtDate(l.timestamp, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
-                    const tag = l.updateMethod === 'auto'
-                        ? '<span class="sp-tag sp-tag--auto">خودکار</span>'
-                        : '<span class="sp-tag sp-tag--manual">دستی</span>';
-                    const ok = l.status === 'success';
-                    return `<tr><td>${date}</td><td>${tag}</td><td class="sp-log-title" title="${escapeHtml(l.title)}">${escapeHtml(l.title)}</td><td class="sp-log-note" title="${escapeHtml(l.fieldsUpdated || '')}">${escapeHtml(l.fieldsUpdated || '')}</td><td class="${ok ? 'sp-log-ok' : 'sp-log-fail'}"><i class="fas ${ok ? 'fa-check-circle' : 'fa-times-circle'}"></i></td></tr>`;
-                }).join('')}
-            </table>
-        </div>
-    `;
-};
-
 
 // ===== 23. پنل Error Boundary (Error boundary panel) =====
 // ============================================================
