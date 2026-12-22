@@ -1367,6 +1367,54 @@ function testPosterPyDeclarationsPreserved() {
   }
 }
 
+// ── تست‌ها (v4.18.8 — مرتب‌سازی tests/run-tests.mjs) ──────────
+
+function testRunTestsFileOrganized() {
+  const src = readFileSync(path.join(rootDir, 'tests', 'run-tests.mjs'), 'utf8');
+  // ۱) سربرگ بخش‌ها با قالب یک‌دست: // ===== N. title =====
+  const headerRe = /^\/\/ ===== (\d+)\. (.+?) =====\s*$/gm;
+  const headers = [];
+  let m;
+  while ((m = headerRe.exec(src))) headers.push({ n: parseInt(m[1], 10), title: m[2].trim(), idx: m.index });
+  if (headers.length < 12) throw new Error(`tests/run-tests.mjs: باید حداقل ۱۲ بخش سربرگ‌دار باشد — الان ${headers.length} بخش (v4.18.8)`);
+  headers.forEach((h, i) => {
+    if (h.n !== i + 1) throw new Error(`tests/run-tests.mjs: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.8)`);
+  });
+  // ۲) فهرست مطالب (بلوک // TOC ... // TOC) بالای فایل و دقیقاً مطابق سربرگ‌ها
+  const tocM = src.match(/^\/\/ TOC\r?\n([\s\S]*?)\r?\n\/\/ TOC\s*$/m);
+  if (!tocM) throw new Error('tests/run-tests.mjs: فهرست مطالب (بلوک // TOC ... // TOC) بالای فایل نیست (v4.18.8)');
+  if (tocM.index > headers[0].idx) throw new Error('tests/run-tests.mjs: فهرست مطالب باید قبل از اولین سربرگ بخش باشد (v4.18.8)');
+  const toc = tocM[1].split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const mm = l.replace(/^\/\/\s*/, '').match(/^(\d+)\. (.+)$/);
+    return mm ? { n: parseInt(mm[1], 10), title: mm[2].trim() } : null;
+  }).filter(Boolean);
+  if (toc.length !== headers.length) throw new Error(`tests/run-tests.mjs: تعداد فهرست مطالب (${toc.length}) با سربرگ‌ها (${headers.length}) نمی‌خواند (v4.18.8)`);
+  toc.forEach((t, i) => {
+    if (t.n !== headers[i].n || t.title !== headers[i].title) {
+      throw new Error(`tests/run-tests.mjs: فهرست مطالب با سربرگ ${i + 1} نمی‌خواند — «${t.title}» در برابر «${headers[i].title}» (v4.18.8)`);
+    }
+  });
+  // ۳) هیچ بخشی خالی نیست
+  headers.forEach((h, i) => {
+    const start = src.indexOf('\n', h.idx) + 1;
+    const end = i + 1 < headers.length ? headers[i + 1].idx : src.length;
+    const body = src.slice(start, end);
+    const hasCode = body.split(/\r?\n/).some(line => {
+      const t = line.trim();
+      return t && !t.startsWith('//');
+    });
+    if (!hasCode) throw new Error(`tests/run-tests.mjs: بخش ${h.n} («${h.title}») هیچ کدی ندارد (v4.18.8)`);
+  });
+  // ۴) تابع‌های تست و ورودی‌های آرایهٔ tests سر جایشان هستند
+  const testFns = src.match(/^(?:async\s+)?function test[A-Za-z0-9_]+\(/gm) || [];
+  if (testFns.length < 38) throw new Error(`tests/run-tests.mjs: تعداد تابع‌های تست از ۳۸ کمتر شد — الان ${testFns.length} (v4.18.8)`);
+  const arrStart = src.indexOf('const tests = [');
+  const arrEnd = arrStart === -1 ? -1 : src.indexOf('\n];', arrStart);
+  if (arrStart === -1 || arrEnd === -1) throw new Error('tests/run-tests.mjs: آرایهٔ tests پیدا نشد (v4.18.8)');
+  const entries = (src.slice(arrStart, arrEnd).match(/^\s*\['/gm) || []).length;
+  if (entries < 38) throw new Error(`tests/run-tests.mjs: تعداد ورودی‌های آرایهٔ tests از ۳۸ کمتر شد — الان ${entries} (v4.18.8)`);
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1406,7 +1454,8 @@ const tests = [
   ['index.html: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.6)', testIndexHtmlOrganized],
   ['index.html: هیچ id حذف/عوض نشده (۱۹۶ id + فهرست حیاتی)', testIndexHtmlIdsPreserved],
   ['poster_app.py: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.7)', testPosterPyOrganized],
-  ['poster_app.py: کلاس/متدها/پرچم‌ها بعد از بازچینش سر جایشان هستند', testPosterPyDeclarationsPreserved]
+  ['poster_app.py: کلاس/متدها/پرچم‌ها بعد از بازچینش سر جایشان هستند', testPosterPyDeclarationsPreserved],
+  ['tests/run-tests.mjs: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.8)', testRunTestsFileOrganized]
 ];
 
 let failed = 0;
