@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.3';
+const APP_VERSION = '4.16.4';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -2419,14 +2419,16 @@ async function runBackgroundUpdate() {
                     }
 
                     if (tmdbId) {
-                        if (!item.tmdbId) item.tmdbId = tmdbId;
+                        // 🔧 v4.16.4 (باگ ۳): دیگر tmdbId مستقیم روی item نوشته نمی‌شود —
+                        // _applyTmdbDetails آن را همراه بقیهٔ تغییرات با updates و Object.assign اعمال می‌کند (اتمیک؛ بند ۲۶ منشور)
                         await _applyTmdbDetails(item, tmdbId, typePath, updatedFields);
                     } else {
                         // آیتمی که شناسه پیدا نشد — lastUpdated ست کن تا ۳۰ روز دیگر دوباره امتحان شود
                         console.warn(`[BGUpdate] Could not resolve tmdbId for "${item.title}" — will retry in 30 days.`);
                         item.lastUpdated = new Date().toISOString();
                         await db.media.put(item);
-                        if (window.EB) window.EB.capture(new Error(`Could not resolve tmdbId`), `runBackgroundUpdate:${item.title}`);
+                        // 🔧 v4.16.4 (باگ ۱۶): «شناسه پیدا نشد» حالت عادی است (در لاگ بروزرسانی 'failed' ثبت می‌شود و ۳۰ روز بعد دوباره امتحان می‌شود)
+                        // دیگر به‌عنوان خطای دستی در پنل خطا (EB.capture) ثبت نمی‌شود تا badge قرمز بی‌دلیل بالا نرود
                         try { await logUpdate(item.id, item.title, item.type, 'auto', 'failed', ['شناسه پیدا نشد']); } catch(_) {}
                         netStreak = 0; // پاسخ آمد ← اتصال سالم است
                         await new Promise(r => setTimeout(r, 1000));
