@@ -19,6 +19,8 @@
 // و برای v4.17.4: ریست input.value در importData، ذخیرهٔ مستقل saveBehaviorSettings،
 // هلپر مشترک امتیاز IMDb (Zero Display Rule) برای رادارها، throttle پیشرفت در poster_app.py،
 // و Escape برای بستن بالاترین overlay باز (closeTopOverlay).
+// و برای v4.17.5/v4.17.6: دکمهٔ × مودال تصویر (onclick مثل بقیهٔ مودال‌ها) و ترتیب دکمه‌های هدر
+// (بمب «پاک کردن کل دیتابیس» آخرِ سمت چپ، با divider، جدا از بک‌آپ/بازیابی).
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -906,6 +908,26 @@ function testEscapeClosesTopOverlay() {
   }
 }
 
+// ── تست‌ها (v4.17.5) ────────────────────────────────────────
+
+function testImageModalCloseButtonWired() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const iModal = html.indexOf('id="imageModal"');
+  if (iModal === -1) throw new Error('مودال تصویر (imageModal) در index.html پیدا نشد');
+  const iBtn = html.indexOf('close-image-btn', iModal);
+  if (iBtn === -1) throw new Error('دکمهٔ بستن مودال تصویر (close-image-btn) پیدا نشد');
+  const tagStart = html.lastIndexOf('<button', iBtn);
+  const tagEnd = html.indexOf('>', iBtn);
+  const tag = html.slice(tagStart, tagEnd + 1);
+  if (!/onclick="closeImageModal\(\)"/.test(tag)) {
+    throw new Error(`دکمهٔ × مودال تصویر باید onclick="closeImageModal()" داشته باشد (مثل بقیهٔ مودال‌ها) — الان: ${tag}`);
+  }
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if (!/window\.closeImageModal = \(\) => \{\s*closeOverlay\('imageModal'\);/.test(uiSrc)) {
+    throw new Error('ui.js: closeImageModal باید closeOverlay(\'imageModal\') را صدا بزند');
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -929,7 +951,8 @@ const tests = [
   ['تنظیمات: saveBehaviorSettings باید مستقل ذخیره کند (بدون اعتبارسنجی نمایشی)', testSaveBehaviorSettingsOwnSave],
   ['امتیاز IMDb: هلپر مشترک (۰ معتبر، خالی/---) و استفاده در رادارها', testImdbRatingConsistency],
   ['poster_app.py: throttle آپدیت‌های پیشرفت/وضعیت (با force برای ۱۰۰ نهایی)', testPosterAppProgressThrottle],
-  ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay]
+  ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay],
+  ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired]
 ];
 
 let failed = 0;
