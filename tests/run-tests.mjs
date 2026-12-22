@@ -1314,6 +1314,59 @@ function testIndexHtmlIdsPreserved() {
   if (missing.length) throw new Error(`index.html: این idها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.6)`);
 }
 
+// ── تست‌ها (v4.18.7 — مرتب‌سازی poster_app.py) ────────────────
+
+const POSTER_PY_METHODS = ['__init__', 'on_closing', 'create_widgets', '_sync_actor_children', 'log', '_ui_update_due', '_set_progress', '_set_status', 'browse_file', 'show_help', 'get_optimized_url', 'optimize_poster_file', '_is_valid_image_file', '_is_image_response', 'start_download_thread', 'download_process', 'reset_ui'];
+
+function testPosterPyOrganized() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  // ۱) سربرگ بخش‌ها با قالب یک‌دست: # ===== N. title =====
+  const headerRe = /^# ===== (\d+)\. (.+?) =====\s*$/gm;
+  const headers = [];
+  let m;
+  while ((m = headerRe.exec(py))) headers.push({ n: parseInt(m[1], 10), title: m[2].trim(), idx: m.index });
+  if (headers.length < 8) throw new Error(`poster_app.py: باید حداقل ۸ بخش سربرگ‌دار باشد — الان ${headers.length} بخش (v4.18.7)`);
+  headers.forEach((h, i) => {
+    if (h.n !== i + 1) throw new Error(`poster_app.py: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.7)`);
+  });
+  // ۲) فهرست مطالب (بلوک # TOC ... # TOC) بالای فایل و دقیقاً مطابق سربرگ‌ها
+  const tocM = py.match(/^# TOC\r?\n([\s\S]*?)\r?\n# TOC\s*$/m);
+  if (!tocM) throw new Error('poster_app.py: فهرست مطالب (بلوک # TOC ... # TOC) بالای فایل نیست (v4.18.7)');
+  if (tocM.index > headers[0].idx) throw new Error('poster_app.py: فهرست مطالب باید قبل از اولین سربرگ بخش باشد (v4.18.7)');
+  const toc = tocM[1].split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const mm = l.replace(/^#\s*/, '').match(/^(\d+)\. (.+)$/);
+    return mm ? { n: parseInt(mm[1], 10), title: mm[2].trim() } : null;
+  }).filter(Boolean);
+  if (toc.length !== headers.length) throw new Error(`poster_app.py: تعداد فهرست مطالب (${toc.length}) با سربرگ‌ها (${headers.length}) نمی‌خواند (v4.18.7)`);
+  toc.forEach((t, i) => {
+    if (t.n !== headers[i].n || t.title !== headers[i].title) {
+      throw new Error(`poster_app.py: فهرست مطالب با سربرگ ${i + 1} نمی‌خواند — «${t.title}» در برابر «${headers[i].title}» (v4.18.7)`);
+    }
+  });
+  // ۳) هیچ بخشی خالی نیست (بعد از هر سربرگ، دست‌کم یک خط کد غیرکامنت تا سربرگ بعدی)
+  headers.forEach((h, i) => {
+    const start = py.indexOf('\n', h.idx) + 1;
+    const end = i + 1 < headers.length ? headers[i + 1].idx : py.length;
+    const body = py.slice(start, end);
+    const hasCode = body.split(/\r?\n/).some(line => {
+      const t = line.trim();
+      return t && !t.startsWith('#');
+    });
+    if (!hasCode) throw new Error(`poster_app.py: بخش ${h.n} («${h.title}») هیچ کدی ندارد (v4.18.7)`);
+  });
+}
+
+function testPosterPyDeclarationsPreserved() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  if (!/^class PosterDownloaderApp:\s*$/m.test(py)) throw new Error('poster_app.py: کلاس PosterDownloaderApp پیدا نشد (v4.18.7)');
+  const missing = POSTER_PY_METHODS.filter(name => !new RegExp(`^    def ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`, 'm').test(py));
+  if (missing.length) throw new Error(`poster_app.py: این متدها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.7)`);
+  if (!/^if __name__ == "__main__":/m.test(py)) throw new Error('poster_app.py: بخش اجرای اصلی (if __name__) پیدا نشد (v4.18.7)');
+  for (const flag of ['REQUESTS_INSTALLED', 'PIL_INSTALLED']) {
+    if (!new RegExp(`^\\s*${flag}\\s*=`, 'm').test(py)) throw new Error(`poster_app.py: متغیر ${flag} در بازچینش گم شد (v4.18.7)`);
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1351,7 +1404,9 @@ const tests = [
   ['core.js: همهٔ تابع‌ها/window exportها/وضعیت سراسری بعد از بازچینش سر جایشان هستند', testCoreJsDeclarationsPreserved],
   ['core.js: هر بلوک در بخش درست خودش است (۲۵ بخش — v4.18.5)', testCoreJsBlocksInRightSections],
   ['index.html: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.6)', testIndexHtmlOrganized],
-  ['index.html: هیچ id حذف/عوض نشده (۱۹۶ id + فهرست حیاتی)', testIndexHtmlIdsPreserved]
+  ['index.html: هیچ id حذف/عوض نشده (۱۹۶ id + فهرست حیاتی)', testIndexHtmlIdsPreserved],
+  ['poster_app.py: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.7)', testPosterPyOrganized],
+  ['poster_app.py: کلاس/متدها/پرچم‌ها بعد از بازچینش سر جایشان هستند', testPosterPyDeclarationsPreserved]
 ];
 
 let failed = 0;
