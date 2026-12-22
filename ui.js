@@ -1448,10 +1448,11 @@ window.markAsWatched = (id) => {
     const seriesSection = document.getElementById('mw-series-section');
     if (item.type === 'series') {
         seriesSection.style.display = 'flex';
-        // Suggest next season if applicable
-        if (!item.watchedTo && item.apiTotalSeasons > 0) {
-             document.getElementById('mw-watched-to').placeholder = `کل ${item.apiTotalSeasons} فصل دیده‌شده؟ (خالی بگذارید)`;
-        }
+        // 🔧 v4.16.8: placeholder همیشه از روی همین آیتم ست شود (قبلاً برای آیتم دارای watchedTo، متن آیتم قبلی باقی می‌ماند)
+        const wToInput = document.getElementById('mw-watched-to');
+        wToInput.placeholder = (!item.watchedTo && item.apiTotalSeasons > 0)
+            ? `کل ${item.apiTotalSeasons} فصل دیده‌شده؟ (خالی بگذارید)`
+            : 'مثلاً: فصل ۲';
     } else {
         seriesSection.style.display = 'none';
     }
@@ -1480,7 +1481,8 @@ window.submitMarkWatched = async () => {
     item.isNewSeasonQueue = false;
     item.myRating = ratingVal !== '' ? parseFloat(ratingVal) : null;
 
-    if (notesVal) item.notes = notesVal.trim();
+    // 🔧 v4.16.8 (باگ ۸): یادداشت همیشه ست می‌شود تا پاک‌کردنش در «ثبت تماشا» کار کند (مثل مودال ویرایش)
+    item.notes = notesVal.trim();
     
     // Logic for Series Progress
     if (item.type === 'series') {
