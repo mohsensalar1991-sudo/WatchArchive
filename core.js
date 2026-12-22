@@ -1,7 +1,42 @@
+// ================================================================
+// WatchArchive — core.js
+// ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «// ===== N. عنوان =====» شروع می‌شود
+// و در فهرست مطالب زیر آمده؛ تابع تازه فقط داخل بخش خودش نوشته می‌شود.
+// ================================================================
+//
+// TOC
+// 1. پیکربندی، دیتابیس و وضعیت سراسری (Config, DB & global state)
+// 2. قالب تاریخ و ارقام (Date & digits)
+// 3. شِمای تنظیمات (Settings schema)
+// 4. وضعیت فیلترها (Filter state)
+// 5. پنجره‌بندی DOM (DOM windowing)
+// 6. ژانرها (Genres)
+// 7. پیام‌ها و لاگ بروزرسانی (Messages & update log)
+// 8. پنجره‌های پیام (Message boxes)
+// 9. پنل خطا و سلامت سیستم (Error boundary & health)
+// 10. قفل UI و منوی ایمپورت (UI lock & import choice)
+// 11. ابزارهای کمکی: کشورها، امنیت و debounce (Utilities)
+// 12. شروع برنامه و رویدادهای سراسری (Init & global events)
+// 13. تنظیمات: بارگذاری و ذخیره (Settings: load & save)
+// 14. مدیریت دیتابیس (Database management)
+// 15. جستجو: نرمال‌سازی و امتیازدهی (Search & ranking)
+// 16. فرم ورود: بررسی تکراری و پیشنهاد (Entry form: duplicate & suggestion)
+// 17. دریافت اطلاعات OMDb/TMDB (Metadata: OMDb & TMDB)
+// 18. فرم ثبت: ارسال و رویدادها (Entry form submit)
+// 19. پنجره‌بندی لیست‌ها (List windowing)
+// 20. بک‌آپ و ایمپورت (Backup & import)
+// 21. بروزرسانی خودکار (Auto background update)
+// 22. بروزرسانی بازیگر (Actor background update)
+// 23. مرتب‌سازی، تب‌ها و فیلترها (Sorting, tabs & filters)
+// 24. سطل آشغال، نگهداری لاگ و نسخه (Trash, log retention & version)
+// 25. مرتب‌سازی کالکشن و بازیگر (Collection & actor sort)
+// TOC
+
+// ===== 1. پیکربندی، دیتابیس و وضعیت سراسری (Config, DB & global state) =====
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.18.3';
+const APP_VERSION = '4.18.4';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -78,6 +113,7 @@ let actorsLibrary = []; // RAM کش برای ستاره‌های مورد علا
 let updateLogsCache = []; // 🆕 کش RAM برای گزارش‌ها (حداکثر ۵۰۰ رکورد)
 let appSettings = { ...DEFAULT_SETTINGS };
 
+// ===== 2. قالب تاریخ و ارقام (Date & digits) =====
 // ============================================================
 // 🆕 v4.8.0: قالب تاریخ/ارقام — همه‌ی «نمایشِ» تاریخ و شمارنده‌ها از این دو تابع می‌گذره.
 // (کلیدهای منطقی مثل todayStr با 'en-US' عمداً دست‌نخورده‌ان؛ اون‌ها نمایش نیستن.)
@@ -100,6 +136,7 @@ function fmtNum(n, opts = {}) {
     return v.toLocaleString(appSettings.digitStyle === 'en' ? 'en-US' : 'fa-IR', opts.useGrouping === false ? { useGrouping: false } : undefined);
 }
 
+// ===== 3. شِمای تنظیمات (Settings schema) =====
 // ============================================================
 // 🆕 v4.8.0: شِمای تنظیمات — اعتبارسنجیِ یک‌جا برای ورودیِ UI، ایمپورتِ فایل تنظیمات و بازنشانی.
 // کلیدهای محرمانه/داده‌ای (apiKey, tmdbApiKey, watchQueue) عمداً بیرون از شِما هستن ← در خروجی/ورودیِ «فقط تنظیمات» نیستن.
@@ -155,6 +192,8 @@ function sanitizeSetting(key, raw) {
     }
     return { ok: false };
 }
+
+// ===== 4. وضعیت فیلترها (Filter state) =====
 let currentSortMethod = 'date_desc'; 
 let currentGenreFilter = '';
 let uiRatingFilter = 'all';
@@ -198,6 +237,7 @@ let filteredNewSeasons = [];
 let filteredCollectionItems = [];
 let indices = { movie: 0, series: 0, rewatch: 0, unwatched: 0, collection: 0 };
 
+// ===== 5. پنجره‌بندی DOM (DOM windowing) =====
 // ===============================
 // 🆕 Fase 4: DOM Windowing برای لیست‌های بزرگ (تا ۱۰هزار آیتم)
 // هیچ تغییری در mediaLibrary / filteredX / منطق فیلتر و مرتب‌سازی نمی‌دهد — فقط
@@ -207,6 +247,8 @@ const WINDOWING_ENABLED = true; // 🔴 برای بازگشت کامل و بی�
 const MAX_EXPANDED_BATCHES = 6; // حداکثر دسته‌ی کاملاً رندرشده هم‌زمان در هر لیست (پیش‌فرض ۶ × ۴۰ = ۲۴۰ کارت سقف DOM)
 let _renderedBatches = { movie: [], series: [], rewatch: [], unwatched: [], collection: [] };
 let _windowingObserver = null;
+
+// ===== 6. ژانرها (Genres) =====
 
 const genreMap = {
     "Action": "اکشن", "Adventure": "ماجراجویی", "Animation": "انیمیشن", "Biography": "بیوگرافی",
@@ -221,6 +263,7 @@ const genreMap = {
     "True Story": "داستان واقعی", "Adult": "بزرگسال"
 };
 
+// ===== 7. پیام‌ها و لاگ بروزرسانی (Messages & update log) =====
 // === سیستم پیام‌رسانی یکپارچه (مطابق با مانیفیست ۱۵۱) ===
 function showToast(message, options = {}) {
     const { type = 'info' } = options;
@@ -280,6 +323,7 @@ async function loadUpdateLogs() {
     updateLogsCache = await db.updateLogs.orderBy('timestamp').reverse().limit(500).toArray();
 }
 
+// ===== 8. پنجره‌های پیام (Message boxes) =====
 // ============================================================
 // 🆕 v4.10.0: ساختِ مشترکِ همه‌ی پنجره‌های پیام (پیام/خطا، هشدار، تأیید، ورودی)
 // کارتِ هم‌سبک بقیه‌ی سایت: «آیکن-تایل» + عنوان + متن + دکمه‌های گرد؛ رنگ‌ها فقط از توکن‌ها (کلاس‌های message-box--*).
@@ -372,6 +416,7 @@ function showCustomPrompt(message, title = 'ورود اطلاعات') {
     });
 }
 
+// ===== 9. پنل خطا و سلامت سیستم (Error boundary & health) =====
 // ===============================
 // Error Boundary Init Hook
 // ===============================
@@ -443,6 +488,7 @@ window.runSystemHealthCheck = async () => {
     _showStatusReport({ title: 'سلامت سیستم', rows, againFn: () => window.runSystemHealthCheck() });
 };
 
+// ===== 10. قفل UI و منوی ایمپورت (UI lock & import choice) =====
 
 // ===============================
 // UI Lock System (Safe & Simple)
@@ -498,6 +544,7 @@ function showImportChoiceOverlay(onReplace, onMerge) {
     }, { esc: 'cancel', focus: 'cancel' });
 }
 
+// ===== 11. ابزارهای کمکی: کشورها، امنیت و debounce (Utilities) =====
 // === تابع کمکی جدید: استانداردسازی نام کشورها ===
 function normalizeCountries(countryStr) {
     if (!countryStr || countryStr === 'N/A') return 'N/A';
@@ -562,6 +609,7 @@ function debounce(fn, delay = 300) {
     };
 }
 
+// ===== 12. شروع برنامه و رویدادهای سراسری (Init & global events) =====
 // === شروع برنامه ===
 document.addEventListener('DOMContentLoaded', async () => {
     loadSettings(); // ابتدا از localStorage (سریع — برای جلوگیری از flash)
@@ -755,6 +803,8 @@ function setupGlobalEventListeners() {
         }
     });
 }
+
+// ===== 13. تنظیمات: بارگذاری و ذخیره (Settings: load & save) =====
 
 
 function _applyAppearanceClasses() {
@@ -1068,6 +1118,7 @@ function updateHealthStats() {
     if (typeof refreshSettingsLive === 'function') refreshSettingsLive(); // 🆕 v4.8.0: وضعیت زنده‌ی پشتیبان/سطل آشغال/درباره
 }
 
+// ===== 14. مدیریت دیتابیس (Database management) =====
 // === مدیریت دیتابیس ===
 async function loadData() {
     mediaLibrary = await db.media.toArray();
@@ -1218,6 +1269,7 @@ async function moveItemToTrash(item) {
     refreshCurrentTab();
 }
 
+// ===== 15. جستجو: نرمال‌سازی و امتیازدهی (Search & ranking) =====
 function normalizeString(str) {
     if (!str) return "";
     return str.toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g, '');
@@ -1252,6 +1304,7 @@ function filterAndRankBySearch(items, rawTerm) {
 }
 
 
+// ===== 16. فرم ورود: بررسی تکراری و پیشنهاد (Entry form: duplicate & suggestion) =====
 window.checkDuplicateSimple = async () => {
     const rawTitle = document.getElementById('title').value.trim();
     const imdbVal = document.getElementById('imdbLink').value.trim();
@@ -1358,6 +1411,7 @@ function extractTitleAndYear(rawTitle) {
     return { title, year };
 }
 
+// ===== 17. دریافت اطلاعات OMDb/TMDB (Metadata: OMDb & TMDB) =====
 // === تابع اصلی دریافت اطلاعات (Dual-Source: OMDb & TMDB) ===
 async function fetchMetadata() {
     const dataSource = appSettings.dataSource || 'omdb';
@@ -1669,6 +1723,7 @@ function mapGenres(apiGenres) {
     });
 }
 
+// ===== 18. فرم ثبت: ارسال و رویدادها (Entry form submit) =====
 const form = document.getElementById('entryForm');
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1746,6 +1801,7 @@ form.addEventListener('submit', async (e) => {
     setupFormListeners();
 });
 
+// ===== 19. پنجره‌بندی لیست‌ها (List windowing) =====
 function setupInfiniteScroll() {
     const listIds = ['movieList', 'seriesList', 'rewatchList', 'unwatchedList', 'collectionItemsList'];
     
@@ -1963,6 +2019,7 @@ function loadNextBatch(type) {
 
 
 
+// ===== 20. بک‌آپ و ایمپورت (Backup & import) =====
 // === توابع مدیریت داده: بک‌آپ، ایمپورت، آپدیت پس‌زمینه، مرتب‌سازی ===
 window.exportData = async () => {
     const allData = Array.isArray(mediaLibrary) ? mediaLibrary : [];
@@ -2199,6 +2256,7 @@ async function executeImport(data, shouldReplace) {
 }
 
 // ============================================================
+// ===== 21. بروزرسانی خودکار (Auto background update) =====
 // 🔧 Fix#4: تابع کمکی — جستجوی TMDB با عنوان+سال (Fallback Search)
 // مانیفیست اصل ۴: اگر آیتم imdbID ندارد، باید از Fallback Search استفاده شود.
 // این تابع tmdbId و typePath آیتم را برمی‌گرداند یا null اگر پیدا نشود.
@@ -2577,6 +2635,7 @@ async function runBackgroundUpdate() {
 
 let _bgActorUpdateRunning = false;
 
+// ===== 22. بروزرسانی بازیگر (Actor background update) =====
 // ============================================================
 // 🔧 v4.17.2 (باگ ۱۷): درخواست‌های TMDB بازیگر پشت‌سرهم با وقفهٔ مودبانه (بند ۵ منشور — Promise.all ممنوع)
 // هر سه مسیر از همین تابع مشترک استفاده می‌کنند: runActorBackgroundUpdate (core.js)،
@@ -2668,6 +2727,7 @@ try {
 }
 }
 
+// ===== 23. مرتب‌سازی، تب‌ها و فیلترها (Sorting, tabs & filters) =====
 function sortLibrary() {
     mediaLibrary.sort((a, b) => {
         const ratingA = a.myRating !== null && a.myRating !== undefined && a.myRating !== '' ? a.myRating : -1; 
@@ -2938,6 +2998,7 @@ window.filterByGenre = (genre) => {
 
 window.changeSort = (method) => { currentSortMethod = method; sortLibrary(); syncFilterUI(); refreshCurrentTab(); };
 
+// ===== 24. سطل آشغال، نگهداری لاگ و نسخه (Trash, log retention & version) =====
 // 🔧 v4.8.0: مهلتِ حذف خودکار سطل آشغال قابل‌تنظیم شد (تنظیمات › داده‌ها و نگهداری). قبلاً ۳۰ روزِ ثابت و پنهان بود؛ پیش‌فرض همون ۳۰ مونده. 0 = هرگز.
 // آیتمِ بدون deletedAt (حذف‌شده در نسخه‌های قدیمی) هرگز خودکار پاک نمی‌شه.
 function _trashRetentionMs() {
@@ -2989,6 +3050,7 @@ function syncAppVersionToHeader() {
 }
 
 // متغیر سراسری برای ذخیره حالت مرتب‌سازی تب کالکشن
+// ===== 25. مرتب‌سازی کالکشن و بازیگر (Collection & actor sort) =====
 window.collectionSortMode = 'default';
 
 // وقتی کاربر از منوی آبشاری گزینه جدیدی انتخاب می‌کند
