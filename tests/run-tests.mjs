@@ -1,4 +1,34 @@
 #!/usr/bin/env node
+// ================================================================
+// WatchArchive — tests/run-tests.mjs
+// ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «// ===== N. عنوان =====» شروع می‌شود
+// و در فهرست مطالب زیر آمده؛ تست تازه فقط داخل بخش خودش نوشته می‌شود.
+// ================================================================
+//
+// TOC
+// 1. سربرگ و ورودی‌ها (Header & imports)
+// 2. استاب DOM (DOM stub)
+// 3. استاب Dexie (Dexie stub)
+// 4. ساخت context و لود core.js (Context & core.js load)
+// 5. کمکی‌های تست (Test helpers)
+// 6. تست‌های ایمپورت و صف تماشا (Import & watch queue tests)
+// 7. تست‌های v4.17.2 — بازیگر (Actor tests)
+// 8. تست‌های v4.17.3 — نشان IMDb، ارقام، نسخه، poster_app (v4.17.3 tests)
+// 9. تست‌های v4.17.4 — ریست ایمپورت، تنظیمات، امتیاز، throttle، Escape (v4.17.4 tests)
+// 10. تست‌های v4.17.5 — دکمهٔ × مودال تصویر (v4.17.5 test)
+// 11. تست‌های v4.17.6 — ترتیب دکمهٔ بمب در هدر (v4.17.6 test)
+// 12. تست‌های v4.18.0 — تکمیل یکپارچه‌سازی (v4.18.0 tests)
+// 13. تست‌های v4.18.1 — مرتب‌سازی style.css (v4.18.1 test)
+// 14. تست‌های v4.18.2 — مرتب‌سازی ui.js (v4.18.2 tests)
+// 15. تست‌های v4.18.3 — جای بلوک‌های ui.js (v4.18.3 test)
+// 16. تست‌های v4.18.4 — مرتب‌سازی core.js (v4.18.4 tests)
+// 17. تست‌های v4.18.5 — جای بلوک‌های core.js (v4.18.5 test)
+// 18. تست‌های v4.18.6 — مرتب‌سازی index.html (v4.18.6 tests)
+// 19. تست‌های v4.18.7 — مرتب‌سازی poster_app.py (v4.18.7 tests)
+// 20. اجرای تست‌ها و خلاصه (Run & summary)
+// TOC
+
+// ===== 1. سربرگ و ورودی‌ها (Header & imports) =====
 // ============================================================
 // tests/run-tests.mjs — هارنس تست Node برای WatchArchive
 //
@@ -31,6 +61,7 @@ import vm from 'node:vm';
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const coreSrc = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
 
+// ===== 2. استاب DOM (DOM stub) =====
 // ── DOM استاب ──────────────────────────────────────────────
 function makeEl() {
   const attrs = {};
@@ -93,6 +124,7 @@ function makeDocument() {
   };
 }
 
+// ===== 3. استاب Dexie (Dexie stub) =====
 // ── Dexie استاب (در حافظه، با rollback تراکنش) ──────────────
 function createFakeDexie() {
   const tables = { media: [], collections: [], actors: [], updateLogs: [], settings: [] };
@@ -163,6 +195,7 @@ function createFakeDexie() {
   return { db, tables, control };
 }
 
+// ===== 4. ساخت context و لود core.js (Context & core.js load) =====
 // ── ساخت context و لود core.js ─────────────────────────────
 const fake = createFakeDexie();
 const storageMap = new Map();
@@ -212,6 +245,7 @@ run(`
 `);
 
 // ── کمکی‌ها ───────────────────────────────────────────────
+// ===== 5. کمکی‌های تست (Test helpers) =====
 function resetState() {
   run('mediaLibrary = []; collectionsLibrary = []; actorsLibrary = []; updateLogsCache = []; currentCollectionId = null; appSettings.watchQueue = [];');
   fake.tables.media = [];
@@ -265,6 +299,7 @@ function makeActor(id, tmdbId) {
   };
 }
 
+// ===== 6. تست‌های ایمپورت و صف تماشا (Import & watch queue tests) =====
 // ── تست‌ها ─────────────────────────────────────────────────
 async function testNormalizeCallsLinear() {
   resetState();
@@ -457,6 +492,7 @@ async function testWatchQueueOldBackupMergeUntouched() {
   }
 }
 
+// ===== 7. تست‌های v4.17.2 — بازیگر (Actor tests) =====
 // ── تست‌ها (v4.17.2 — باگ ۱۷) ──────────────────────────────
 
 async function testActorBackgroundUpdateSequential() {
@@ -584,6 +620,7 @@ function testActorPathsUseSharedHelper() {
   }
 }
 
+// ===== 8. تست‌های v4.17.3 — نشان IMDb، ارقام، نسخه، poster_app (v4.17.3 tests) =====
 // ── تست‌ها (v4.17.3) ────────────────────────────────────────
 
 // تابع واقعی ui.js را از سورس می‌برد و در همین context قابل‌صدا‌زدن می‌کند
@@ -723,6 +760,7 @@ function testPosterAppNotes() {
   }
 }
 
+// ===== 9. تست‌های v4.17.4 — ریست ایمپورت، تنظیمات، امتیاز، throttle، Escape (v4.17.4 tests) =====
 // ── تست‌ها (v4.17.4) ────────────────────────────────────────
 
 function testImportDataResetsInput() {
@@ -912,6 +950,7 @@ function testEscapeClosesTopOverlay() {
   }
 }
 
+// ===== 10. تست‌های v4.17.5 — دکمهٔ × مودال تصویر (v4.17.5 test) =====
 // ── تست‌ها (v4.17.5) ────────────────────────────────────────
 
 function testImageModalCloseButtonWired() {
@@ -932,6 +971,7 @@ function testImageModalCloseButtonWired() {
   }
 }
 
+// ===== 11. تست‌های v4.17.6 — ترتیب دکمهٔ بمب در هدر (v4.17.6 test) =====
 // ── تست‌ها (v4.17.6) ────────────────────────────────────────
 
 function testHeaderBombLastOnLeft() {
@@ -960,6 +1000,7 @@ function testHeaderBombLastOnLeft() {
   }
 }
 
+// ===== 12. تست‌های v4.18.0 — تکمیل یکپارچه‌سازی (v4.18.0 tests) =====
 // ── تست‌ها (v4.18.0 — تکمیل یکپارچه‌سازی) ───────────────────
 
 function testNoStaticInlineStylesInHtml() {
@@ -999,6 +1040,7 @@ function testOverlayEngineCoversLoadingAndLock() {
   }
 }
 
+// ===== 13. تست‌های v4.18.1 — مرتب‌سازی style.css (v4.18.1 test) =====
 // ── تست‌ها (v4.18.1 — مرتب‌سازی style.css) ──────────────────
 
 function testStyleCssOrganized() {
@@ -1047,6 +1089,7 @@ function testStyleCssOrganized() {
   }
 }
 
+// ===== 14. تست‌های v4.18.2 — مرتب‌سازی ui.js (v4.18.2 tests) =====
 // ── تست‌ها (v4.18.2 — مرتب‌سازی ui.js) ──────────────────────
 
 // فهرست تابع‌های top-level و window exportهای ui.js — نباید در بازچینش گم شوند
@@ -1109,6 +1152,7 @@ function testUiJsWindowExportsPreserved() {
   if (missing.length) throw new Error(`ui.js: این window exportها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.2)`);
 }
 
+// ===== 15. تست‌های v4.18.3 — جای بلوک‌های ui.js (v4.18.3 test) =====
 // ── تست‌ها (v4.18.3 — مرتب‌کردن بلوک‌های کد) ──────────────────
 
 function testUiJsBlocksInRightSections() {
@@ -1156,6 +1200,7 @@ function testUiJsBlocksInRightSections() {
   }
 }
 
+// ===== 16. تست‌های v4.18.4 — مرتب‌سازی core.js (v4.18.4 tests) =====
 // ── تست‌ها (v4.18.4 — مرتب‌سازی core.js) ─────────────────────
 
 const CORE_JS_FUNCTIONS = ['_dateLocale', 'fmtDate', 'fmtNum', 'sanitizeSetting', 'itemMatchesYearFilter', 'itemMatchesCountryFilter', 'showToast', 'logUpdate', 'loadUpdateLogs', '_msgEscape', '_msgBox', '_msgWire', 'showOverlayMessage', 'showCustomAlert', 'showCustomConfirm', 'showCustomPrompt', '_initErrorBoundary', '_showStatusReport', '_probeHost', 'lockUI', 'unlockUI', 'showImportChoiceOverlay', 'normalizeCountries', 'escapeHtml', 'emptyStateHtml', 'sanitizeUrl', 'hasImdbRating', 'imdbRatingText', 'debounce', 'setupGlobalEventListeners', '_applyAppearanceClasses', 'loadSettings', 'saveSettingsToStorage', 'loadSettingsFromDB', 'applyTheme', 'renderThemeSelector', 'updateHealthStats', 'loadData', 'loadCollectionsData', 'loadActorsData', 'saveData', 'refreshCurrentTab', 'moveItemToTrash', 'normalizeString', 'getSearchMatchScore', 'filterAndRankBySearch', 'extractTitleAndYear', 'fetchMetadata', 'fetchOmdbData', 'fetchTmdbData', 'populateFormWithData', 'mapGenres', 'setupInfiniteScroll', 'triggerLoadForId', '_clearBatchTracking', 'collapseBatch', 'expandBatch', '_getWindowingObserver', '_safeRenderItemCard', 'loadNextBatch', 'executeImport', '_tmdbFallbackSearch', '_applyTmdbDetails', '_bgFetch', '_classifyUpdateError', '_updateFailReason', '_isCoolingDown', 'runBackgroundUpdate', 'fetchActorFullData', 'runActorBackgroundUpdate', 'sortLibrary', 'hexToRgba', 'setupTabs', 'renderGenreCheckboxes', 'renderGenreFilterOptions', 'renderCountryFilterOptions', 'setupFormListeners', 'syncFilterUI', '_trashRetentionMs', 'countTrashOlderThan', 'cleanupTrash', 'pruneUpdateLogs', 'syncAppVersionToHeader'];
@@ -1214,6 +1259,7 @@ function testCoreJsDeclarationsPreserved() {
   if (missingState.length) throw new Error(`core.js: این متغیر/ثابت‌های top-level در بازچینش گم شدند — ${missingState.join('، ')} (v4.18.4)`);
 }
 
+// ===== 17. تست‌های v4.18.5 — جای بلوک‌های core.js (v4.18.5 test) =====
 // ── تست‌ها (v4.18.5 — مرتب‌کردن بلوک‌های کد core.js) ──────────
 
 function testCoreJsBlocksInRightSections() {
@@ -1264,6 +1310,7 @@ function testCoreJsBlocksInRightSections() {
   }
 }
 
+// ===== 18. تست‌های v4.18.6 — مرتب‌سازی index.html (v4.18.6 tests) =====
 // ── تست‌ها (v4.18.6 — مرتب‌سازی index.html) ───────────────────
 
 const INDEX_HTML_MUST_IDS = ['backupReminder', 'backupReminderText', 'headerVersion', 'masterSearchInput', 'clearSearchBtn', 'quickSearchResults', 'eb-nav-btn', 'eb-badge', 'importFile', 'tabBtn-watched', 'tabBtn-watchlist', 'tabBtn-collections', 'tabBtn-actors', 'tabBtn-stats', 'tabBtn-settings', 'actors', 'trash', 'watched', 'watchlist', 'collections', 'stats', 'settings', 'actorSearchInput', 'actorSearchResults', 'actorsFilterBar', 'actorFilterInput', 'actorSortSelect', 'actorFilterCount', 'actorsResultsBanner', 'actorsFemaleRow', 'actorsFemaleCount', 'actorsFemaleGrid', 'actorsMaleRow', 'actorsMaleCount', 'actorsMaleGrid', 'actorsEmptyState', 'trashRetentionNote', 'trashCount', 'trashList', 'entryForm', 'typeMovie', 'typeSeries', 'statusWatched', 'statusWatchlist', 'title', 'fetchBtn', 'titleSuggestions', 'year', 'ratingField', 'rating', 'watchedToField', 'watched_to', 'imdbLink', 'imdbRatingHidden', 'runtimeHidden', 'directorHidden', 'actorsHidden', 'posterHidden', 'imdbIdHidden', 'totalEpisodesHidden', 'totalSeasonsHidden', 'countryHidden', 'genreCheckboxes', 'noteInputContainer', 'notes', 'noteSuggestions', 'sortSelect', 'genreFilterSelect', 'countryFilterSelect', 'ratingFilterSelect', 'watchedResultsBanner', 'movieCount', 'movieList', 'seriesCount', 'seriesList', 'watchQueueContainer', 'watchQueueHeaderText', 'watchQueueList', 'watchlistBestsContainer', 'watchlistBestsHeaderText', 'watchlistBestsList', 'newSeasonAlertContainer', 'newSeasonList', 'watchlistSortSelect', 'watchlistGenreFilterSelect', 'watchlistCountryFilterSelect', 'watchlistRatingFilterSelect', 'watchlistFilterRow2', 'watchlistResultsBanner', 'rewatchCount', 'rewatchList', 'newSeasonQueueCount', 'unwatchedCount', 'newSeasonQueueList', 'unwatchedList', 'collectionsNavFilterInput', 'collectionsList', 'activeCollectionHeader', 'activeCollectionTitle', 'activeCollectionCount', 'collectionSortSelect', 'collectionFilterInput', 'collectionResultsBanner', 'collectionItemsList', 'spSearch', 'spSearchClear', 'spNav', 'sp-appearance', 'sp-behavior', 'sp-stats', 'sp-sources', 'sp-updates', 'sp-data', 'sp-about', 'spEmpty', 'backToTopBtn', 'editModal', 'modalTitle', 'editForm', 'editId', 'editRating', 'modalWatchedToContainer', 'editWatchedTo', 'modalGenreCheckboxes', 'editImdbLink', 'editNotes', 'editNoteSugg', 'markWatchedModal', 'mw-title', 'mw-id', 'mw-rating', 'mw-series-section', 'mw-watched-to', 'mw-notes', 'mwNoteSugg', 'collectionModal', 'collectionModalList', 'itemPreviewModal', 'previewModalBody', 'randomModal', 'randomResultContent', 'loadingOverlay', 'imageModal', 'fullImage', 'fullImageCaption', 'bulkActionBar', 'selectedCount', 'ebPanel', 'eb-panel-count', 'eb-real-count', 'eb-net-count', 'eb-search', 'eb-hide-network', 'eb-group', 'eb-hint', 'eb-log-list', 'eb-footer-info'];
@@ -1314,6 +1361,7 @@ function testIndexHtmlIdsPreserved() {
   if (missing.length) throw new Error(`index.html: این idها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.6)`);
 }
 
+// ===== 19. تست‌های v4.18.7 — مرتب‌سازی poster_app.py (v4.18.7 tests) =====
 // ── تست‌ها (v4.18.7 — مرتب‌سازی poster_app.py) ────────────────
 
 const POSTER_PY_METHODS = ['__init__', 'on_closing', 'create_widgets', '_sync_actor_children', 'log', '_ui_update_due', '_set_progress', '_set_status', 'browse_file', 'show_help', 'get_optimized_url', 'optimize_poster_file', '_is_valid_image_file', '_is_image_response', 'start_download_thread', 'download_process', 'reset_ui'];
@@ -1415,6 +1463,7 @@ function testRunTestsFileOrganized() {
   if (entries < 38) throw new Error(`tests/run-tests.mjs: تعداد ورودی‌های آرایهٔ tests از ۳۸ کمتر شد — الان ${entries} (v4.18.8)`);
 }
 
+// ===== 20. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],

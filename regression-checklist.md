@@ -4,6 +4,14 @@
 
 ---
 
+## 🟢 v4.18.8 — بازچینش tests/run-tests.mjs (۲۰ بخش + فهرست مطالب، فقط کامنت و بدون تغییر کد تست‌ها)
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۹ تست PASS؛ قبل از بازچینش: تست ساختار خود فایل تست FAIL بود)
+- [ ] روی ویندوز `node tests/run-tests.mjs` اجرا شود → هر ۳۹ تست PASS
+- [ ] کنسول (F12) در سایت خطای تازه ندارد
+
+---
+
 ## 🟢 v4.18.7 — بازچینش poster_app.py (۱۰ بخش + فهرست مطالب، فقط کامنت پایتونی و بدون تغییر کد)
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۸ تست PASS؛ قبل از بازچینش: تست ساختار poster_app.py FAIL بود)
