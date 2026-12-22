@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.17.0';
+const APP_VERSION = '4.17.1';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -101,7 +101,8 @@ function fmtNum(n) {
 
 // ============================================================
 // 🆕 v4.8.0: شِمای تنظیمات — اعتبارسنجیِ یک‌جا برای ورودیِ UI، ایمپورتِ فایل تنظیمات و بازنشانی.
-// کلیدهای محرمانه/داده‌ای (apiKey, tmdbApiKey, watchQueue) عمداً بیرون از شِما هستن ← هرگز export/import نمی‌شن.
+// کلیدهای محرمانه/داده‌ای (apiKey, tmdbApiKey, watchQueue) عمداً بیرون از شِما هستن ← در خروجی/ورودیِ «فقط تنظیمات» نیستن.
+// 🔧 v4.17.1 (باگ ۱۴): ولی صف تماشا (watchQueue) حالا در فایل بک‌آپ کامل (exportData) هست و در executeImport با نگاشت شناسه برمی‌گردد.
 // تنظیم جدید = DEFAULT_SETTINGS + یک ردیف این‌جا + (برای «بازنشانی») SETTINGS_SECTIONS + پرکردن در loadSettings() + یک .sp-row.
 // ============================================================
 const SETTINGS_SCHEMA = {
@@ -1964,7 +1965,10 @@ window.exportData = async () => {
         },
         media: allData,
         collections: collections,
-        actors: actorsData
+        actors: actorsData,
+        // 🔧 v4.17.1 (باگ ۱۴): صف تماشا هم در بک‌آپ کامل نوشته می‌شود (آرایهٔ شناسه به ترتیب اولویت).
+        // هنگام ایمپورت، executeImport همین شناسه‌های قدیم را به شناسه‌های جدید Dexie نگاشت می‌کند.
+        watchQueue: Array.isArray(appSettings.watchQueue) ? appSettings.watchQueue.slice() : []
     };
 
     const dataStr = JSON.stringify(exportObj, null, 2);
@@ -2032,13 +2036,15 @@ async function executeImport(data, shouldReplace) {
             currentCollectionId = null;
         }
 
-        // 🔧 v4.17.0 (باگ ۱۲+۱۳): تشخیص تکراری با Set/Map در O(1) (به‌جای some + normalizeString در هر مقایسه)
+        // 🔧 v4.17.0 (باگ ۱۲+۱۳): تشخیص تکراری با Map در O(1) (به‌جای some + normalizeString در هر مقایسه)
         // و جمع‌کردن آیتم‌های تازه در آرایه‌های موقت — RAM فقط بعد از موفقیت تراکنش (اتمیک؛ بند ۲۶ منشور)
-        const existingImdbIds = new Set();
-        const existingTitleYears = new Set();
+        // 🔧 v4.17.1 (باگ ۱۴): این Map ها حالا شناسهٔ آیتم موجود را هم نگه می‌دارند تا صف تماشا به آن نگاشت شود
+        const existingImdbIds = new Map();   // imdbID → شناسهٔ فعلی آیتم
+        const existingTitleYears = new Map(); // «عنوان|سال» → شناسهٔ فعلی آیتم
         mediaLibrary.forEach(m => {
-            if (m.imdbID) existingImdbIds.add(m.imdbID);
-            existingTitleYears.add(normalizeString(m.title) + '|' + String(m.year || '').trim());
+            if (m.imdbID && !existingImdbIds.has(m.imdbID)) existingImdbIds.set(m.imdbID, m.id);
+            const existingKey = normalizeString(m.title) + '|' + String(m.year || '').trim();
+            if (!existingTitleYears.has(existingKey)) existingTitleYears.set(existingKey, m.id);
         });
         const colByName = new Map();
         collectionsLibrary.forEach(c => { if (!colByName.has(c.name)) colByName.set(c.name, c.id); });
@@ -2046,6 +2052,8 @@ async function executeImport(data, shouldReplace) {
 
         const newCollections = [], newMedia = [], newActors = [];
         const collectionIdMap = {};
+        // 🔧 v4.17.1 (باگ ۱۴): نگاشت شناسهٔ قدیم → جدید آیتم‌ها (برای صف تماشا)
+        const mediaIdMap = {};
 
         await db.transaction('rw', db.media, db.collections, db.actors, async () => {
 
@@ -2076,20 +2084,28 @@ async function executeImport(data, shouldReplace) {
                 for (const item of data.media) {
                     // کلید عنوان/سال: سال خالی/۰/null یکسان حساب می‌شود (یکدست‌تر از == قدیمی)
                     const titleYearKey = normalizeString(item.title) + '|' + String(item.year || '').trim();
-                    const exists = (item.imdbID && existingImdbIds.has(item.imdbID)) || existingTitleYears.has(titleYearKey);
+                    // 🔧 v4.17.1 (باگ ۱۴): به‌جای فقط «هست/نیست»، شناسهٔ آیتم موجود هم برگردانده می‌شود
+                    // (تکراری → شناسهٔ فعلی همان آیتم روی دستگاه؛ تازه → undefined)
+                    let existingId;
+                    if (item.imdbID && existingImdbIds.has(item.imdbID)) existingId = existingImdbIds.get(item.imdbID);
+                    else if (existingTitleYears.has(titleYearKey)) existingId = existingTitleYears.get(titleYearKey);
 
-                    if (!exists) {
+                    if (existingId === undefined) {
                         // اصلاح لینک‌های کالکشن‌ها با استفاده از نگاشت
                         if (item.collectionIds && Array.isArray(item.collectionIds)) {
                             item.collectionIds = item.collectionIds.map(oldId => collectionIdMap[oldId]).filter(Boolean);
                         }
 
+                        const oldMediaId = item.id; // 🔧 v4.17.1: شناسهٔ قدیم قبل از delete برای نگاشت صف تماشا
                         delete item.id;
                         const newId = await db.media.add(item);
                         item.id = newId;
                         newMedia.push(item);
-                        if (item.imdbID) existingImdbIds.add(item.imdbID);
-                        existingTitleYears.add(titleYearKey);
+                        if (oldMediaId !== undefined) mediaIdMap[oldMediaId] = newId;
+                        if (item.imdbID) existingImdbIds.set(item.imdbID, newId);
+                        existingTitleYears.set(titleYearKey, newId);
+                    } else if (item.id !== undefined) {
+                        mediaIdMap[item.id] = existingId; // تکراری — شناسهٔ قدیمش به آیتم موجود نگاشت می‌شود
                     }
                 }
             }
@@ -2112,6 +2128,32 @@ async function executeImport(data, shouldReplace) {
         if (newCollections.length) collectionsLibrary.push(...newCollections);
         if (newMedia.length) mediaLibrary.push(...newMedia);
         if (newActors.length) actorsLibrary.push(...newActors);
+
+        // 🔧 v4.17.1 (باگ ۱۴): صف تماشا — شناسه‌های قدیم بک‌آپ به شناسه‌های فعلی نگاشت می‌شوند
+        // (چون در ایمپورت هر آیتم id تازه از Dexie می‌گیرد). «جایگزینی»: صف نگاشت‌شده جای صف فعلی
+        // (بک‌آپ قدیمی بدون watchQueue → صف خالی، چون کتابخانه‌ی قبلی پاک شده)؛ «ادغام»: صف فعلی
+        // می‌ماند و تازه‌های صفِ بک‌آپ (بدون تکرار) به انتهایش اضافه می‌شوند. فقط شناسه‌هایی که در
+        // بک‌آپ به آیتمی اشاره می‌کردند و در نگاشت پیدا شدند می‌مانند؛ تکراری حذف می‌شود.
+        const importedQueue = [];
+        const seenQueueIds = new Set();
+        if (Array.isArray(data.watchQueue)) {
+            data.watchQueue.forEach(oldId => {
+                const newId = mediaIdMap[oldId];
+                if (newId !== undefined && !seenQueueIds.has(newId)) {
+                    seenQueueIds.add(newId);
+                    importedQueue.push(newId);
+                }
+            });
+        }
+        if (shouldReplace) {
+            appSettings.watchQueue = importedQueue;
+            saveSettingsToStorage();
+        } else if (importedQueue.length) {
+            const currentQueue = Array.isArray(appSettings.watchQueue) ? appSettings.watchQueue.slice() : [];
+            importedQueue.forEach(id => { if (!currentQueue.includes(id)) currentQueue.push(id); });
+            appSettings.watchQueue = currentQueue;
+            saveSettingsToStorage();
+        }
 
         showToast('اطلاعات (شامل فیلم‌ها، لیست‌ها و ستاره‌ها) با موفقیت بازگردانی شد.', { type: 'success' });
         // 🔧 Fix v1.9.3: loadData و loadActorsData فقط در حالت Replace ضروری است.

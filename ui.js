@@ -3119,6 +3119,7 @@ function renderWatchlistBests(watchlistItems) {
 // فقط اینجا هم یه‌بار دیگه (با ترتیب اولویت دلخواه) نشون داده می‌شن.
 // ترتیب توی appSettings.watchQueue نگه داشته می‌شه (آرایه‌ی شناسه، اولین عضو = بالاترین اولویت)
 // که با بک‌آپ/ریستور موجود منتقل می‌شه، بدون نیاز به تغییر جدول media.
+// 🔧 v4.17.1 (باگ ۱۴): فایل بک‌آپ کامل (exportData) هم watchQueue رو داره و executeImport شناسه‌های قدیم رو نگاشت می‌کنه.
 // ===============================
 function renderWatchQueue() {
     const container = document.getElementById('watchQueueContainer');
