@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.9';
+const APP_VERSION = '4.17.0';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -2032,27 +2032,41 @@ async function executeImport(data, shouldReplace) {
             currentCollectionId = null;
         }
 
+        // 🔧 v4.17.0 (باگ ۱۲+۱۳): تشخیص تکراری با Set/Map در O(1) (به‌جای some + normalizeString در هر مقایسه)
+        // و جمع‌کردن آیتم‌های تازه در آرایه‌های موقت — RAM فقط بعد از موفقیت تراکنش (اتمیک؛ بند ۲۶ منشور)
+        const existingImdbIds = new Set();
+        const existingTitleYears = new Set();
+        mediaLibrary.forEach(m => {
+            if (m.imdbID) existingImdbIds.add(m.imdbID);
+            existingTitleYears.add(normalizeString(m.title) + '|' + String(m.year || '').trim());
+        });
+        const colByName = new Map();
+        collectionsLibrary.forEach(c => { if (!colByName.has(c.name)) colByName.set(c.name, c.id); });
+        const seenActorTmdbIds = new Set(actorsLibrary.map(a => a.tmdbId));
+
+        const newCollections = [], newMedia = [], newActors = [];
+        const collectionIdMap = {};
+
         await db.transaction('rw', db.media, db.collections, db.actors, async () => {
-            
+
             // --- ۱. بازگردانی کالکشن‌ها (قبل از فیلم‌ها) ---
             // نگاشت IDهای قدیمی به جدید برای جلوگیری از یتیم شدن فیلم‌ها
-            const collectionIdMap = {}; 
-
             if (data.collections && Array.isArray(data.collections)) {
                 for (const col of data.collections) {
-                    // بررسی تکراری بودن بر اساس نام
-                    const existing = collectionsLibrary.find(ex => ex.name === col.name);
-                    
-                    if (existing) {
+                    // بررسی تکراری بودن بر اساس نام (Map — O(1))
+                    const existingId = colByName.get(col.name);
+
+                    if (existingId !== undefined) {
                         // اگر لیست با همین نام وجود داشت، نگاشت کنیم تا فیلم‌ها به این ID لینک شوند
-                        collectionIdMap[col.id] = existing.id;
+                        collectionIdMap[col.id] = existingId;
                     } else {
                         // اگر جدید بود، اضافه کن
                         const oldColId = col.id; // 🔧 Fix#1: ذخیره ID قدیم قبل از حذف
                         delete col.id;
                         const newId = await db.collections.add(col);
                         collectionIdMap[oldColId] = newId; // نگاشت صحیح ID قدیم به جدید
-                        collectionsLibrary.push({ id: newId, ...col });
+                        colByName.set(col.name, newId);
+                        newCollections.push({ id: newId, ...col });
                     }
                 }
             }
@@ -2060,11 +2074,10 @@ async function executeImport(data, shouldReplace) {
             // --- ۲. بازگردانی فیلم‌ها ---
             if (data.media && Array.isArray(data.media)) {
                 for (const item of data.media) {
-                    const exists = mediaLibrary.some(ex => 
-                        (item.imdbID && ex.imdbID === item.imdbID) || 
-                        (normalizeString(ex.title) === normalizeString(item.title) && ex.year == item.year)
-                    );
-                    
+                    // کلید عنوان/سال: سال خالی/۰/null یکسان حساب می‌شود (یکدست‌تر از == قدیمی)
+                    const titleYearKey = normalizeString(item.title) + '|' + String(item.year || '').trim();
+                    const exists = (item.imdbID && existingImdbIds.has(item.imdbID)) || existingTitleYears.has(titleYearKey);
+
                     if (!exists) {
                         // اصلاح لینک‌های کالکشن‌ها با استفاده از نگاشت
                         if (item.collectionIds && Array.isArray(item.collectionIds)) {
@@ -2074,7 +2087,9 @@ async function executeImport(data, shouldReplace) {
                         delete item.id;
                         const newId = await db.media.add(item);
                         item.id = newId;
-                        mediaLibrary.push(item);
+                        newMedia.push(item);
+                        if (item.imdbID) existingImdbIds.add(item.imdbID);
+                        existingTitleYears.add(titleYearKey);
                     }
                 }
             }
@@ -2082,20 +2097,25 @@ async function executeImport(data, shouldReplace) {
             // --- ۳. بازگردانی بازیگران ---
             if (data.actors && Array.isArray(data.actors)) {
                 for (const actor of data.actors) {
-                    const exists = actorsLibrary.some(ex => ex.tmdbId === actor.tmdbId);
-                    if (!exists) {
+                    if (!seenActorTmdbIds.has(actor.tmdbId)) {
                         delete actor.id;
                         const newId = await db.actors.add(actor);
                         actor.id = newId;
-                        actorsLibrary.push(actor);
+                        newActors.push(actor);
+                        seenActorTmdbIds.add(actor.tmdbId);
                     }
                 }
             }
         });
 
+        // ✅ فقط بعد از موفقیت تراکنش: RAM (اگر تراکنش خطا بدهد و rollback شود، RAM دست‌نخورده می‌ماند)
+        if (newCollections.length) collectionsLibrary.push(...newCollections);
+        if (newMedia.length) mediaLibrary.push(...newMedia);
+        if (newActors.length) actorsLibrary.push(...newActors);
+
         showToast('اطلاعات (شامل فیلم‌ها، لیست‌ها و ستاره‌ها) با موفقیت بازگردانی شد.', { type: 'success' });
         // 🔧 Fix v1.9.3: loadData و loadActorsData فقط در حالت Replace ضروری است.
-        // در Merge، RAM در حین حلقه import مستقیماً پر شده — full DB scan اضافی است.
+        // در Merge، RAM بعد از موفقیت تراکنش پر شده — full DB scan اضافی است.
         // loadCollectionsData در هر دو حالت لازم است تا sidebar کالکشن‌ها آپدیت شود.
         if (shouldReplace) {
             await loadData();
