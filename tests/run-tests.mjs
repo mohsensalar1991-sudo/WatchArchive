@@ -664,8 +664,8 @@ function testUiCountersUseFmtNum() {
   const required = [
     ['fmtNum(itemsInOrder.length)', 'هدر صف تماشا'],
     ['fmtNum(threshold)', 'عنوان «برترین‌های لیست تماشا»'],
-    ['fmtNum(filtered.length) بازیگر', 'شمارندهٔ فیلتر بازیگران'],
-    ['fmtNum(filtered.length) نتیجه', 'بنر نتیجهٔ بازیگران'],
+    ['fmtNum(filtered.length)} بازیگر', 'شمارندهٔ فیلتر بازیگران'],
+    ['fmtNum(filtered.length)} نتیجه', 'بنر نتیجهٔ بازیگران'],
     ['fmtNum(actors.length)', 'شمارندهٔ ستون‌های بازیگران'],
     ['fmtNum(currentYearFilter', 'سال در جعبهٔ فیلتر فعال'],
     ['fmtNum(uiRatingFilter)', 'امتیاز در جعبهٔ فیلتر فعال']
