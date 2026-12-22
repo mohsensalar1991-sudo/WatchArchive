@@ -16,6 +16,9 @@
 // (نه Promise.all موازی — بند ۵ منشور)؛ هر سه مسیر از fetchActorFullData مشترک استفاده می‌کنند.
 // و برای v4.17.3: باگ ۱۵ (نشان IMDb بدون لینک خالی)، ارقام جامانده با fmtNum، کامنت نسخهٔ فایل‌ها،
 // و سه نکتهٔ poster_app.py (چک‌باکس‌های فرزند، خواندن Tk var در Main Thread، حجم/Content-Type).
+// و برای v4.17.4: ریست input.value در importData، ذخیرهٔ مستقل saveBehaviorSettings،
+// هلپر مشترک امتیاز IMDb (Zero Display Rule) برای رادارها، throttle پیشرفت در poster_app.py،
+// و Escape برای بستن بالاترین overlay باز (closeTopOverlay).
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -714,6 +717,195 @@ function testPosterAppNotes() {
   }
 }
 
+// ── تست‌ها (v4.17.4) ────────────────────────────────────────
+
+function testImportDataResetsInput() {
+  resetState();
+  const origChoice = sandbox.showImportChoiceOverlay;
+  let called = 0;
+  sandbox.showImportChoiceOverlay = () => { called++; };
+  run(`
+    globalThis.FileReader = class {
+      readAsText(file) {
+        if (this.onload) this.onload({ target: { result: '{"media":[],"collections":[],"actors":[]}' } });
+      }
+    };
+  `);
+  try {
+    const input = { files: [{ name: 'backup.json' }], value: 'C:\\fakepath\\backup.json' };
+    sandbox.importData(input);
+    if (called !== 1) throw new Error(`importData باید منوی انتخاب را نشان دهد — called=${called}`);
+    if (input.value !== '') {
+      throw new Error(`importData باید input.value را ریست کند تا انتخاب دوبارهٔ همان فایل هم change بدهد — الان: ${JSON.stringify(input.value)} (نکتهٔ ۳ ممیزی)`);
+    }
+  } finally {
+    sandbox.showImportChoiceOverlay = origChoice;
+    run('delete globalThis.FileReader;');
+  }
+}
+
+function testSaveBehaviorSettingsOwnSave() {
+  resetState();
+  const origToast = sandbox.showToast;
+  const toasts = [];
+  sandbox.showToast = (msg, opts) => { toasts.push({ msg, type: opts && opts.type }); };
+  try {
+    run(`appSettings.defaultTab = 'watched';`);
+    sandbox.document.getElementById('settingDefaultTab').value = 'stats';
+    // فیلدهای نمایشی خالی/نامعتبر — ذخیرهٔ رفتاری نباید به اعتبارسنجی آن‌ها گره بخورد
+    sandbox.saveBehaviorSettings();
+    const tab = run(`appSettings.defaultTab`);
+    if (tab !== 'stats') throw new Error(`saveBehaviorSettings باید defaultTab را ذخیره کند — الان ${tab}`);
+    if (!toasts.length || toasts[0].type !== 'success' || !String(toasts[0].msg).includes('رفتاری')) {
+      throw new Error(`saveBehaviorSettings باید toast موفقیتِ «تنظیمات رفتاری ذخیره شد» بدهد (نه پیام نمایشی) — ${JSON.stringify(toasts)} (نکتهٔ ۲ ممیزی)`);
+    }
+    if (toasts.some(t => t.type === 'warning')) {
+      throw new Error(`saveBehaviorSettings نباید وارد اعتبارسنجی فیلدهای نمایشی شود — ${JSON.stringify(toasts)} (نکتهٔ ۲ ممیزی)`);
+    }
+    const raw = storageMap.get('mediaArchiveSettings');
+    const saved = raw ? JSON.parse(raw) : null;
+    if (!saved || saved.defaultTab !== 'stats') {
+      throw new Error(`saveBehaviorSettings باید در localStorage ذخیره کند — ${raw} (نکتهٔ ۲ ممیزی)`);
+    }
+  } finally {
+    sandbox.showToast = origToast;
+    run(`appSettings.defaultTab = 'watched';`);
+    sandbox.document.getElementById('settingDefaultTab').value = 'watched';
+    storageMap.delete('mediaArchiveSettings');
+  }
+}
+
+function testImdbRatingConsistency() {
+  resetState();
+  if (typeof sandbox.hasImdbRating !== 'function' || typeof sandbox.imdbRatingText !== 'function') {
+    throw new Error('هلپرهای hasImdbRating/imdbRatingText در core.js وجود ندارند (نکتهٔ ۱۰ ممیزی)');
+  }
+  // شرط چهارگانهٔ Zero Display Rule: ۰ معتبر؛ ''/'N/A'/null/undefined = ندارد
+  const cases = [
+    [{ imdbRating: 0 }, true, '0'],
+    [{ imdbRating: '0' }, true, '0'],
+    [{ imdbRating: '8.5' }, true, '8.5'],
+    [{ imdbRating: '' }, false, '---'],
+    [{ imdbRating: 'N/A' }, false, '---'],
+    [{ imdbRating: null }, false, '---'],
+    [{ imdbRating: undefined }, false, '---'],
+    [{}, false, '---']
+  ];
+  for (const [item, has, text] of cases) {
+    const gotHas = sandbox.hasImdbRating(item);
+    const gotText = sandbox.imdbRatingText(item);
+    if (gotHas !== has || gotText !== text) {
+      throw new Error(`امتیاز IMDb برای ${JSON.stringify(item)}: انتظار has=${has} text=${text} — الان has=${gotHas} text=${gotText} (نکتهٔ ۱۰ ممیزی)`);
+    }
+  }
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if (uiSrc.includes("imdbRating ?? '---'")) {
+    throw new Error("ui.js: هنوز `imdbRating ?? '---'` در رادارها هست — باید از imdbRatingText استفاده کند (نکتهٔ ۱۰ ممیزی)");
+  }
+  const radarUses = (uiSrc.match(/imdbRatingText\(item\)/g) || []).length;
+  if (radarUses < 2) {
+    throw new Error(`ui.js: هر دو رادار (صف تماشا و برترین‌ها) باید از imdbRatingText استفاده کنند — الان ${radarUses} (نکتهٔ ۱۰ ممیزی)`);
+  }
+}
+
+function testPosterAppProgressThrottle() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  if (!/^import time$/m.test(py)) {
+    throw new Error('poster_app.py: import time برای throttle لازم است (نکتهٔ ۵ ممیزی)');
+  }
+  if (!/def _ui_update_due\(self, attr, min_interval=0\.1\)/.test(py)) {
+    throw new Error('poster_app.py: هلپر throttle (_ui_update_due با time.monotonic) لازم است (نکتهٔ ۵ ممیزی)');
+  }
+  if (!/def _set_progress\(self, value, force=False\)/.test(py)) {
+    throw new Error('poster_app.py: _set_progress باید force داشته باشد تا آپدیت نهایی ۱۰۰ در throttle نیفتد (نکتهٔ ۵ ممیزی)');
+  }
+  if (!/self\._set_progress\(100, force=True\)/.test(py)) {
+    throw new Error('poster_app.py: آپدیت نهایی باید _set_progress(100, force=True) باشد (نکتهٔ ۵ ممیزی)');
+  }
+  if (!py.includes("_ui_update_due('_last_progress_ts')") || !py.includes("_ui_update_due('_last_status_ts')")) {
+    throw new Error('poster_app.py: _set_progress و _set_status هر دو باید throttle شوند (نکتهٔ ۵ ممیزی)');
+  }
+}
+
+function testEscapeClosesTopOverlay() {
+  resetState();
+  run(extractUiFunction('closeTopOverlay'));
+  const doc = sandbox.document;
+  const origQS = doc.querySelector;
+  const overlayIds = ['ebPanel', 'imageModal', 'itemPreviewModal', 'randomModal', 'collectionModal', 'markWatchedModal', 'editModal'];
+  let msgOpen = false;
+  doc.querySelector = (sel) => String(sel).includes('message-overlay') ? (msgOpen ? makeEl() : null) : origQS(sel);
+  const setOverlays = (open) => {
+    overlayIds.forEach(id => { const el = doc.getElementById(id); el.style.display = open[id] || ''; });
+  };
+  const closed = () => JSON.parse(run('JSON.stringify(globalThis.__closedOverlays)'));
+  const clearClosed = () => run('globalThis.__closedOverlays = [];');
+  run(`
+    globalThis.OVERLAY_CONFIG = {
+      editModal: { display: 'block' }, markWatchedModal: { display: 'block' }, collectionModal: { display: 'block' },
+      randomModal: { display: 'block' }, imageModal: { display: 'block' }, ebPanel: { display: 'flex' }, itemPreviewModal: { display: 'block' }
+    };
+    globalThis.__closedOverlays = [];
+    globalThis.closeOverlay = (id) => {
+      globalThis.__closedOverlays.push(id);
+      const el = document.getElementById(id);
+      if (el && el.style) el.style.display = 'none';
+    };
+  `);
+  try {
+    setOverlays({});
+    clearClosed();
+    let r = sandbox.closeTopOverlay();
+    if (r !== false || closed().length !== 0) {
+      throw new Error(`Escape با هیچ overlay باز نباید چیزی ببندد — r=${r} closed=${JSON.stringify(closed())} (نکتهٔ ۱۲ ممیزی)`);
+    }
+
+    // imageModal روی itemPreviewModal باز شده (z بالاتر: --z-image-viewer در برابر --z-modal)
+    setOverlays({ itemPreviewModal: 'block', imageModal: 'block' });
+    clearClosed();
+    r = sandbox.closeTopOverlay();
+    if (r !== true || JSON.stringify(closed()) !== JSON.stringify(['imageModal'])) {
+      throw new Error(`Escape باید بالاترین لایه را ببندد (imageModal روی itemPreviewModal) — r=${r} closed=${JSON.stringify(closed())} (نکتهٔ ۱۲ ممیزی)`);
+    }
+
+    // ebPanel (بالاترین z: --z-panel) روی imageModal
+    setOverlays({ imageModal: 'block', ebPanel: 'flex' });
+    clearClosed();
+    r = sandbox.closeTopOverlay();
+    if (r !== true || JSON.stringify(closed()) !== JSON.stringify(['ebPanel'])) {
+      throw new Error(`Escape باید ebPanel را (بالاترین z-index) ببندد — r=${r} closed=${JSON.stringify(closed())} (نکتهٔ ۱۲ ممیزی)`);
+    }
+
+    // مودال معمولی
+    setOverlays({ editModal: 'block' });
+    clearClosed();
+    r = sandbox.closeTopOverlay();
+    if (r !== true || JSON.stringify(closed()) !== JSON.stringify(['editModal'])) {
+      throw new Error(`Escape باید editModal را ببندد — r=${r} closed=${JSON.stringify(closed())} (نکتهٔ ۱۲ ممیزی)`);
+    }
+
+    // پنجرهٔ پیام/تأیید باز است — خودش Esc را دارد؛ لایهٔ زیرین نباید بسته شود
+    setOverlays({ editModal: 'block' });
+    clearClosed();
+    msgOpen = true;
+    r = sandbox.closeTopOverlay();
+    msgOpen = false;
+    if (r !== false || closed().length !== 0) {
+      throw new Error(`وقتی پنجرهٔ پیام باز است، Escape نباید مودال زیرین را ببندد — r=${r} closed=${JSON.stringify(closed())} (نکتهٔ ۱۲ ممیزی)`);
+    }
+
+    // هندلر سراسری Escape باید closeTopOverlay را صدا بزند (و defaultPrevented را رعایت کند)
+    const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+    if (!/if \(event\.key === "Escape" && !event\.defaultPrevented\) \{\s*closeTopOverlay\(\);/.test(uiSrc)) {
+      throw new Error('ui.js: هندلر سراسری Escape باید closeTopOverlay() را (با رعایت defaultPrevented) صدا بزند (نکتهٔ ۱۲ ممیزی)');
+    }
+  } finally {
+    doc.querySelector = origQS;
+    setOverlays({});
+    run('delete globalThis.OVERLAY_CONFIG; delete globalThis.closeOverlay; delete globalThis.__closedOverlays;');
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -732,7 +924,12 @@ const tests = [
   ['ارقام: fmtNum (useGrouping) + ردیف نوار آمار و بنرها باید از fmtNum بگذرند', testFmtNumAndBanners],
   ['ارقام: صف تماشا، برترین‌ها، بازیگران و جعبهٔ فیلتر باید از fmtNum بگذرند', testUiCountersUseFmtNum],
   ['کامنت نسخهٔ خط اول فایل‌ها با APP_VERSION هماهنگ است', testVersionCommentsSynced],
-  ['poster_app.py: سه نکته (چک‌باکس فرزند، Tk var در Main Thread، حجم/Content-Type)', testPosterAppNotes]
+  ['poster_app.py: سه نکته (چک‌باکس فرزند، Tk var در Main Thread، حجم/Content-Type)', testPosterAppNotes],
+  ['ایمپورت: انتخاب دوبارهٔ همان فایل باید کار کند (ریست input.value)', testImportDataResetsInput],
+  ['تنظیمات: saveBehaviorSettings باید مستقل ذخیره کند (بدون اعتبارسنجی نمایشی)', testSaveBehaviorSettingsOwnSave],
+  ['امتیاز IMDb: هلپر مشترک (۰ معتبر، خالی/---) و استفاده در رادارها', testImdbRatingConsistency],
+  ['poster_app.py: throttle آپدیت‌های پیشرفت/وضعیت (با force برای ۱۰۰ نهایی)', testPosterAppProgressThrottle],
+  ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay]
 ];
 
 let failed = 0;
