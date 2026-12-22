@@ -928,6 +928,34 @@ function testImageModalCloseButtonWired() {
   }
 }
 
+// ── تست‌ها (v4.17.6) ────────────────────────────────────────
+
+function testHeaderBombLastOnLeft() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const iActions = html.indexOf('class="actions"');
+  if (iActions === -1) throw new Error('بخش actions هدر (کلاس actions) در index.html پیدا نشد');
+  const iRandom = html.indexOf('openRandomPicker()', iActions);
+  const iEb = html.indexOf('openErrorBoundaryPanel()', iActions);
+  const iBackup = html.indexOf('exportData()', iActions);
+  const iRestore = html.indexOf("getElementById('importFile').click()", iActions);
+  const iBomb = html.indexOf('clearAllData()', iActions);
+  if (iBomb === -1) throw new Error('دکمهٔ پاک کردن کل دیتابیس (clearAllData) در هدر پیدا نشد');
+  if (!(iRandom !== -1 && iRandom < iEb && iEb < iBackup && iBackup < iRestore && iRestore < iBomb)) {
+    throw new Error(`ترتیب دکمه‌های هدر باید «تاس ← سپر ← بک‌آپ ← بازگردانی ← بمب» باشد (بمب آخرِ سمت چپ) — random=${iRandom} eb=${iEb} backup=${iBackup} restore=${iRestore} bomb=${iBomb} (v4.17.6)`);
+  }
+  // divider بین دکمهٔ بازگردانی و بمب (جداسازی عمل مخرب از جفت بک‌آپ/بازگردانی)
+  const between = html.slice(iRestore, iBomb);
+  if (!between.includes('class="divider"')) {
+    throw new Error('بین دکمهٔ بازگردانی و بمب باید یک divider باشد (جداسازی عمل مخرب — v4.17.6)');
+  }
+  // بمب باید آخرین <button داخل navbar باشد
+  const navEnd = html.indexOf('</nav>', iActions);
+  const nextBtn = html.indexOf('<button', iBomb);
+  if (nextBtn !== -1 && nextBtn < navEnd) {
+    throw new Error('بمب باید آخرین دکمهٔ هدر باشد — بعد از آن هنوز دکمهٔ دیگری داخل navbar هست (v4.17.6)');
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -952,7 +980,8 @@ const tests = [
   ['امتیاز IMDb: هلپر مشترک (۰ معتبر، خالی/---) و استفاده در رادارها', testImdbRatingConsistency],
   ['poster_app.py: throttle آپدیت‌های پیشرفت/وضعیت (با force برای ۱۰۰ نهایی)', testPosterAppProgressThrottle],
   ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay],
-  ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired]
+  ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired],
+  ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft]
 ];
 
 let failed = 0;
