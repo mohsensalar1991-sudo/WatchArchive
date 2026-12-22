@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.8';
+const APP_VERSION = '4.16.9';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -1295,9 +1295,10 @@ window.handleTitleLiveCheck = debounce((val) => {
             const t = escapeHtml(m.title);
             const y = escapeHtml(String(m.year));
             const s = m.status === 'watched' ? 'دیده شده' : 'لیست تماشا';
+            // 🔧 v4.16.9 (باگ ۱۰ — گزینهٔ الف): متن روشن که با کلیک، آیتم موجود برای بررسی در مودال ویرایش باز می‌شود
             return `<div class="suggestion-item" data-action="suggestion-fill" data-id="${m.id}">
                         <span>${t} (${y})</span>
-                        <span class="suggestion-match">${s}</span>
+                        <span class="suggestion-match">${s} — برای بررسی باز شود</span>
                     </div>`;
         }).join('');
         suggestionsBox.style.display = 'block';
@@ -1312,6 +1313,7 @@ window.handleTitleLiveCheck = debounce((val) => {
 // تعریف canonical: window.handleNoteSuggestions در ui.js (پس از getPopularNotes)
 
 
+// 🔧 v4.16.9 (باگ ۱۰ — گزینهٔ الف): با کلیک روی پیشنهاد «قبلاً ثبت شده»، آیتم موجود در مودال ویرایش باز می‌شود (برای بررسی تکراری) — اسم تابع برای سازگاری با dispatcher (خط ۷۳۲) عوض نشده
 window.fillFormFromSuggestion = (id) => {
     document.getElementById('titleSuggestions').style.display = 'none';
     openEditModal(id);
