@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.17.1';
+const APP_VERSION = '4.17.2';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -2558,6 +2558,21 @@ async function runBackgroundUpdate() {
 
 let _bgActorUpdateRunning = false;
 
+// ============================================================
+// 🔧 v4.17.2 (باگ ۱۷): درخواست‌های TMDB بازیگر پشت‌سرهم با وقفهٔ مودبانه (بند ۵ منشور — Promise.all ممنوع)
+// هر سه مسیر از همین تابع مشترک استفاده می‌کنند: runActorBackgroundUpdate (core.js)،
+// confirmAddActor و refreshActorData (ui.js). ترتیب: اول جزئیات (در آپدیت خودکار strict)، بعد
+// وقفه، بعد فیلموگرافی — اگر جزئیاتِ strict خطا بدهد، درخواست دوم اصلاً شلیک نمی‌شود.
+// (fetchActorDetails/fetchActorFilmography در ui.js تعریف شده‌اند و این‌جا فقط صدا زده می‌شوند — مثل قبل.)
+// ============================================================
+const ACTOR_POLITE_DELAY_MS = 1000;
+async function fetchActorFullData(tmdbId, { strict = false, delayMs = ACTOR_POLITE_DELAY_MS } = {}) {
+    const details = await fetchActorDetails(tmdbId, { strict });
+    if (delayMs > 0) await new Promise(r => setTimeout(r, delayMs));
+    const filmography = await fetchActorFilmography(tmdbId);
+    return { details, filmography };
+}
+
 async function runActorBackgroundUpdate() {
 if (_bgActorUpdateRunning) {
 console.log('[ActorUpdate] Already running — skipped.');
@@ -2595,10 +2610,8 @@ console.log(`🎭 Daily Actor Update: ${target.name}`);
 await new Promise(r => setTimeout(r, 2000));
 
 try {
-    const [details, filmography] = await Promise.all([
-        fetchActorDetails(target.tmdbId, { strict: true }), // 🆕 v4.9.0: خطا نبلعد (وگرنه عکس/بیوگرافی با مقدار خالی بازنویسی می‌شد)
-        fetchActorFilmography(target.tmdbId)
-    ]);
+    // 🔧 v4.17.2 (باگ ۱۷): پشت‌سرهم با وقفهٔ ۱ ثانیه (بند ۵ منشور) — قبلاً Promise.all هر دو را هم‌زمان می‌فرستاد
+    const { details, filmography } = await fetchActorFullData(target.tmdbId, { strict: true }); // 🆕 v4.9.0: خطا نبلعد (وگرنه عکس/بیوگرافی با مقدار خالی بازنویسی می‌شد)
     // 🔧 Fix (مانیفیست اصل #۱۳ — Atomic RAM Mutation Pattern):
     // به‌جای تغییر تدریجیِ فیلد به فیلدِ target، همه‌ی مقادیر جدید در یک آبجکت
     // موقت جمع‌آوری و با Object.assign یکجا اعمال می‌شوند؛ در نتیجه اگر خطایی

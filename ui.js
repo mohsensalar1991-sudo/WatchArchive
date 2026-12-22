@@ -3585,11 +3585,8 @@ window.confirmAddActor = async (tmdbId, name) => {
 
     lockUI('در حال دریافت فیلموگرافی...');
     try {
-        // دو درخواست موازی: جزئیات بازیگر + فیلموگرافی
-        const [details, filmography] = await Promise.all([
-            fetchActorDetails(tmdbId),
-            fetchActorFilmography(tmdbId)
-        ]);
+        // 🔧 v4.17.2 (باگ ۱۷): پشت‌سرهم با وقفهٔ ۱ ثانیه (بند ۵ منشور) — قبلاً Promise.all هر دو را هم‌زمان می‌فرستاد
+        const { details, filmography } = await fetchActorFullData(tmdbId);
 
         const newActor = {
             tmdbId,
@@ -4146,13 +4143,11 @@ window.refreshActorData = async (actorId) => {
 
     lockUI(`در حال بروزرسانی اطلاعات «${actor.name}»...`);
     try {
-        // Polite Delay مطابق مانیفیست اصل ۵
+        // Polite Delay مطابق مانیفیست اصل ۵ (قبل از اولین درخواست)
         await new Promise(r => setTimeout(r, 1000));
 
-        const [details, filmography] = await Promise.all([
-            fetchActorDetails(actor.tmdbId),
-            fetchActorFilmography(actor.tmdbId)
-        ]);
+        // 🔧 v4.17.2 (باگ ۱۷): پشت‌سرهم با وقفهٔ ۱ ثانیه (بند ۵ منشور) — قبلاً Promise.all هر دو را هم‌زمان می‌فرستاد
+        const { details, filmography } = await fetchActorFullData(actor.tmdbId);
 
         // 🔧 Fix (مانیفیست اصل #۱۳ — Atomic RAM Mutation Pattern):
         // تمام فیلدهای جدید ابتدا در یک آبجکت موقت جمع‌آوری و سپس با Object.assign
