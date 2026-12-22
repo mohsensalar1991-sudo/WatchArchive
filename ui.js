@@ -1,4 +1,38 @@
-// APP_VERSION = 4.18.1 //
+// APP_VERSION = 4.18.2 //
+
+// ================================================================
+// WatchArchive — ui.js
+// ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «// ===== N. عنوان =====» شروع می‌شود
+// و در فهرست مطالب زیر آمده؛ تابع تازه فقط داخل بخش خودش نوشته می‌شود.
+// ================================================================
+//
+// TOC
+// 1. ابزارهای ساخت کارت (Card builders)
+// 2. جعبهٔ فیلتر و تب دیده‌شده‌ها (Filter status & watched)
+// 3. لیست تماشا (Watchlist)
+// 4. کالکشن‌ها (Collections)
+// 5. آمار و گزارش (Stats)
+// 6. یادآوری بک‌آپ (Backup reminder)
+// 7. ثبت تماشا و ویرایش (Mark watched & edit)
+// 8. موتور overlay و پیش‌نمایش آیتم (Overlay engine & item preview)
+// 9. اسکرول و ناوبری صفحه (Scroll & navigation)
+// 10. پنل تنظیمات (Settings)
+// 11. بازگشت به بالا، پاک‌سازی و بروزرسانی آیتم (Scroll-to-top & data tools)
+// 12. مودال تصویر و کلید Escape (Image modal & Escape)
+// 13. جستجو، فیلترها و خروجی CSV (Search, filters & CSV)
+// 14. فصل‌های جدید و تب‌های لیست تماشا (New seasons & watchlist tabs)
+// 15. پاک‌سازی فیلترها، انتخاب گروهی و رندوم (Reset filters, bulk & random)
+// 16. دکتر دیتابیس و شفای خاموش (Database Doctor)
+// 17. فیلتر کشور و امتیاز، پرش از آمار (Country/rating & drill-down)
+// 18. برترین‌های لیست تماشا (Watchlist bests)
+// 19. صف تماشا (Watch queue)
+// 20. سطل آشغال (Trash)
+// 21. پیشنهاد هوشمند یادداشت‌ها (Smart notes)
+// 22. بازیگران (Actors)
+// 23. پنل Error Boundary (Error boundary panel)
+// TOC
+
+// ===== 1. ابزارهای ساخت کارت (Card builders) =====
 
 // ===============================
 // 🆕 Shared Card-Building Helpers (Phase 2 — یکپارچه‌سازی منطق تکراری)
@@ -233,6 +267,7 @@ function renderItemCard(item, isWatchlist, isCollectionItem = false) {
 // 🆕 v4.4.1: جعبه‌ی «فیلتر فعال / حذف همه» — مشترک بین دیده‌شده‌ها و فهرست‌تماشا.
 // هر دو صفحه از همون متغیرهای سراسری (ژانر/کشور/امتیاز) استفاده می‌کنن، پس منطق تشخیصِ
 // «فیلتری فعاله یا نه» هم باید یکی باشه — قبلاً currentCountryFilter رو یادش می‌رفت چک کنه.
+// ===== 2. جعبهٔ فیلتر و تب دیده‌شده‌ها (Filter status & watched) =====
 function updateFilterStatusBox(boxId, toolbarSelector, searchTerm, includeTypeFilter) {
     let filterStatusBox = document.getElementById(boxId);
     if (!filterStatusBox) {
@@ -388,6 +423,7 @@ window.exitFocusView = () => {
 };
 
 
+// ===== 3. لیست تماشا (Watchlist) =====
 function prepareAndRenderWatchlist(searchTerm = '', focusItemId = null) {
     checkAndRenderNewSeasons(); // بررسی رادار
 
@@ -520,6 +556,7 @@ window.exitWatchlistFocusView = () => {
     prepareAndRenderWatchlist('');
 };
 
+// ===== 4. کالکشن‌ها (Collections) =====
 let currentCollectionId = null;
 
 async function createNewCollection() {
@@ -874,6 +911,7 @@ async function addItemToCollection(collectionId) {
 }
 
 
+// ===== 5. آمار و گزارش (Stats) =====
 // ===============================================================
 // 🆕 v4.5.0: داشبورد آماری بازطراحی‌شده
 // طبق پیش‌نمایش تأییدشده. همه‌ی بخش‌ها از یک مجموعه‌ی مشترک کلاس (sd-*) ساخته می‌شن
@@ -1402,6 +1440,7 @@ function renderStats() {
 }
 
 
+// ===== 6. یادآوری بک‌آپ (Backup reminder) =====
 function checkBackupReminder() {
     const backupEl = document.getElementById('backupReminder');
     if (!backupEl) return;
@@ -1433,7 +1472,7 @@ window.dismissBackupAlert = () => {
 };
 
 
-// === ادامه توابع رابط کاربری ===
+// ===== 7. ثبت تماشا و ویرایش (Mark watched & edit) =====
 let itemToMarkId = null;
 
 window.markAsWatched = (id) => {
@@ -1536,6 +1575,7 @@ window.openEditModal = (id) => {
 
 window.closeModal = () => closeOverlay('editModal');
 
+// ===== 8. موتور overlay و پیش‌نمایش آیتم (Overlay engine & item preview) =====
 // === موتور یکپارچه‌ی Overlay/مودال (v3.2.0) ===
 // جایگزین ۶ پیاده‌سازی مجزا (هرکدوم صرفاً style.display دستی، هرکدوم با روش
 // متفاوتی برای «کلیک بیرون = بسته‌شدن») با یک هسته‌ی مشترک. توابع عمومیِ قبلی
@@ -1713,6 +1753,7 @@ document.addEventListener('click', (e) => {
     }
 });
 
+// ===== 9. اسکرول و ناوبری صفحه (Scroll & navigation) =====
 window.scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 // 🆕 v4.6.1: اسکرول افقیِ نوار فیلموگرافی بازیگر با ماوس — چرخ ماوس (عمودی ← افقی) + کشیدن (drag).
 // delegation روی #actors (یک‌بار، بند ۲ منشور) چون کارت‌ها دینامیک رندر می‌شن.
@@ -1757,6 +1798,7 @@ function setupActorStripScroll() {
     root.addEventListener('click', (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 
+// ===== 10. پنل تنظیمات (Settings) =====
 // ============================================================
 // 🆕 v4.8.0: پنل تنظیمات — منطق
 //   ناوبری + scroll-spy، جستجو، ذخیره‌ی فوری (saveSetting)، بازنشانی بخش، خروجی/ورودی تنظیمات،
@@ -2100,6 +2142,7 @@ function setupSettingsPanel() {
 }
 window.spClearDirty = (id) => { const c = document.getElementById(id); if (c) c.classList.remove('is-dirty'); };
 
+// ===== 11. بازگشت به بالا، پاک‌سازی و بروزرسانی آیتم (Scroll-to-top & data tools) =====
 function setupScrollToTopButton() {
     // 🔧 v4.6.0: به‌جای display:none/block، کلاس .visible (برای انیمیشن) + حلقه‌ی پیشرفتِ اسکرول (--scroll-p)
     const btn = document.getElementById('backToTopBtn');
@@ -2298,6 +2341,7 @@ window.refreshItemData = async (id) => {
         }
 };
 
+// ===== 12. مودال تصویر و کلید Escape (Image modal & Escape) =====
 window.openImageModal = (url, title) => {
   const cleanUrl = sanitizeUrl(url);
   if (!cleanUrl) return;
@@ -2320,6 +2364,7 @@ document.addEventListener('keydown', function(event) {
     }
 });
 
+// ===== 13. جستجو، فیلترها و خروجی CSV (Search, filters & CSV) =====
 function generateLinkedNames(str) {
     if (!str || str === 'N/A') return str;
     return str.split(',').map(name => {
@@ -2453,6 +2498,7 @@ window.exportCSV = async () => {
     link.remove();
 };
 
+// ===== 14. فصل‌های جدید و تب‌های لیست تماشا (New seasons & watchlist tabs) =====
 function checkAndRenderNewSeasons() {
     const container = document.getElementById('newSeasonAlertContainer');
     const list = document.getElementById('newSeasonList');
@@ -2636,6 +2682,7 @@ window.switchWatchlistTab = (tabName, btn) => {
     }
 };
 
+// ===== 15. پاک‌سازی فیلترها، انتخاب گروهی و رندوم (Reset filters, bulk & random) =====
 // 🆕 v4.6.1: بدنه‌ی پاک‌سازیِ فیلترها (بدون رندر/toast) — هم clearAllFilters هم statsDrillDown ازش استفاده می‌کنن
 function _resetAllFilterState() {
     currentGenreFilter = '';
@@ -2839,6 +2886,7 @@ window.pickRandomMovie = () => {
     }, 600); 
 };
 
+// ===== 16. دکتر دیتابیس و شفای خاموش (Database Doctor) =====
 // === ارتقای دکتر دیتابیس جامع و شفای خاموش (Database Doctor) ===
 async function runSilentHealer() {
     const fixedItems = [];
@@ -3018,6 +3066,7 @@ window.fixHealthIssue = async (id, btnElement) => {
 };
 
 
+// ===== 17. فیلتر کشور و امتیاز، پرش از آمار (Country/rating & drill-down) =====
 // 🗑️ v4.3.1: window.jumpToItem (که اینجا بود) در ممیزی کد مرده حذف شد — از v4.2.0
 // (بند ۴۱ منشور) هیچ نقطه‌ای در کل کدبیس دیگه صداش نمی‌زد؛ هر ۴ نقطه‌ی قدیمیِ
 // «جامپ» در v4.0.0 به openItemPreview تغییر کردن (بند ۳۹)، و previewGoToFullList
@@ -3065,6 +3114,7 @@ window.statsDrillDown = (kind, value) => {
     window.scrollToTop();
 };
 
+// ===== 18. برترین‌های لیست تماشا (Watchlist bests) =====
 // تابع اختصاصی رندر الماس‌های لیست تماشا (امتیاز بالای 8)
 function renderWatchlistBests(watchlistItems) {
     const container = document.getElementById('watchlistBestsContainer');
@@ -3138,6 +3188,7 @@ function renderWatchlistBests(watchlistItems) {
     }
 }
 
+// ===== 19. صف تماشا (Watch queue) =====
 // ===============================
 // 🆕 v4.4.0: صف تماشا (Watch Queue)
 // لیست کوچیک و دستی، مستقل از «برترین‌ها» — آیتم‌هاش از لیست اصلی حذف نمی‌شن،
@@ -3273,6 +3324,7 @@ window.pinQueueToTop = (id) => {
     refreshCurrentTab();
 };
 
+// ===== 20. سطل آشغال (Trash) =====
 // ===============================
 // Render Trash Items (Enhanced v1.7.0)
 // ===============================
@@ -3411,6 +3463,7 @@ async function deleteForever(id) {
     }
 }
 
+// ===== 21. پیشنهاد هوشمند یادداشت‌ها (Smart notes) =====
 // === سیستم پیشنهاد هوشمند یادداشت‌ها ===
 let cachedPopularNotes = [];
 
@@ -3499,6 +3552,7 @@ window.handleModalNoteSuggestions = function(e, dropdownId) {
     _handleModalNoteSuggestionsDebounced(e, dropdownId);
 };
 
+// ===== 22. بازیگران (Actors) =====
 // ===============================
 // ⭐ سیستم ستاره‌های مورد علاقه (Actors System v1.7.0)
 // مطابق با مانیفیست: RAM-First + Dexie ذخیره‌سازی + Polite API
@@ -4258,6 +4312,7 @@ window.renderUpdateLogCard = (days) => {
 };
 
 
+// ===== 23. پنل Error Boundary (Error boundary panel) =====
 // ============================================================
 // 🛡️ ERROR BOUNDARY PANEL — UI Logic
 // تمام منطق نمایش پنل، فیلتر و کپی اینجاست.
