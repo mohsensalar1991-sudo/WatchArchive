@@ -999,6 +999,54 @@ function testOverlayEngineCoversLoadingAndLock() {
   }
 }
 
+// ── تست‌ها (v4.18.1 — مرتب‌سازی style.css) ──────────────────
+
+function testStyleCssOrganized() {
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  // ۱) آکولادها متعادل
+  const openB = (css.match(/\{/g) || []).length;
+  const closeB = (css.match(/\}/g) || []).length;
+  if (openB !== closeB) throw new Error(`style.css: آکولادها نامتعادل‌اند — ${openB} باز در برابر ${closeB} بسته (v4.18.1)`);
+  // ۲) سربرگ بخش‌ها با قالب یک‌دست: /* ===== N. title ===== */
+  const headerRe = /^\/\* ===== (\d+)\. (.+?) ===== \*\/$/gm;
+  const headers = [];
+  let m;
+  while ((m = headerRe.exec(css))) headers.push({ n: parseInt(m[1], 10), title: m[2].trim() });
+  if (headers.length < 12) throw new Error(`style.css: باید حداقل ۱۲ بخش سربرگ‌دار باشد — الان ${headers.length} بخش (v4.18.1)`);
+  headers.forEach((h, i) => {
+    if (h.n !== i + 1) throw new Error(`style.css: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.1)`);
+  });
+  // ۳) فهرست مطالب (بلوک /* TOC ... TOC */) با سربرگ‌ها یکی باشد
+  const tocM = css.match(/\/\* TOC\n([\s\S]*?)\nTOC \*\//);
+  if (!tocM) throw new Error('style.css: فهرست مطالب (بلوک /* TOC ... TOC */) بالای فایل نیست (v4.18.1)');
+  const toc = tocM[1].split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const mm = l.match(/^(\d+)\. (.+)$/);
+    return mm ? { n: parseInt(mm[1], 10), title: mm[2].trim() } : null;
+  }).filter(Boolean);
+  if (toc.length !== headers.length) throw new Error(`style.css: تعداد فهرست مطالب (${toc.length}) با سربرگ‌ها (${headers.length}) نمی‌خواند (v4.18.1)`);
+  toc.forEach((t, i) => {
+    if (t.n !== headers[i].n || t.title !== headers[i].title) {
+      throw new Error(`style.css: فهرست مطالب با سربرگ ${i + 1} نمی‌خواند — «${t.title}» در برابر «${headers[i].title}» (v4.18.1)`);
+    }
+  });
+  // ۴) @mediaها همه در بخش آخر (ریسپانسیو) جمع شده‌اند
+  const last = headers[headers.length - 1];
+  const lastHeaderIdx = css.lastIndexOf(`/* ===== ${last.n}. ${last.title} ===== */`);
+  const firstMedia = css.indexOf('@media');
+  if (firstMedia !== -1 && firstMedia < lastHeaderIdx) {
+    throw new Error('style.css: @mediaها باید همه در بخش آخر (ریسپانسیو) جمع شوند — هنوز @media قبل از بخش آخر هست (v4.18.1)');
+  }
+  // ۵) انتخابگرهای اصلی در بازچینش گم نشده‌اند
+  const must = ['.ui-btn', '.act', '.modal', '.modal-content', '.md-close', '.fld-label', '.message-box', '.toast-inline', '.es', '.radar', '.item-card', '.actor-card', '.sp-card', '.sd-panel', '.eb-panel', '.collection-header', '.navbar', '.tab-button', '.tr-card', '.bulk-bar', '.app-loading-overlay', '.ui-lock-overlay', '.backup-alert', '.imdb-badge-link', '.my-rating', '.suggestions-dropdown', '.search-results-banner', '.new-season-card', '.collection-grid', '.watchlist-type-filter', '.filter-status', '.hc-list', '.rp-card', '.add-card', '.preview-top', '.image-modal', '.ui-lock-card', '.sp-details', '.sd-hero-row', '.tr-notes', '.actor-films-grid', '.genre-checkbox-grid', '.app-version-badge', '#backToTopBtn', '.fab-bulk', '.ui-btn--sm', '.act--sm', '.ui-btn--danger-outline'];
+  for (const sel of must) {
+    if (!css.includes(sel)) throw new Error(`style.css: انتخابگر/کلاس ${sel} در بازچینش گم شد (v4.18.1)`);
+  }
+  // ۶) کلاس جستجوی داخل لیست کالکشن باید مرکب باشد تا flex:none بر flex:1 پایه غلبه کند
+  if (!css.includes('.actors-filter-search-wrap.collections-filter-search')) {
+    throw new Error('style.css: `.actors-filter-search-wrap.collections-filter-search` باید مرکب باشد تا flex:none بر flex:1 پایه غلبه کند (v4.18.1)');
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1026,7 +1074,8 @@ const tests = [
   ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired],
   ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft],
   ['یکپارچه‌سازی: هیچ inline-style استاتیک در index.html نمانده (کلاس‌ها در style.css)', testNoStaticInlineStylesInHtml],
-  ['یکپارچه‌سازی: loadingOverlay/uiLockOverlay هم در موتور overlay (openOverlay/closeOverlay)', testOverlayEngineCoversLoadingAndLock]
+  ['یکپارچه‌سازی: loadingOverlay/uiLockOverlay هم در موتور overlay (openOverlay/closeOverlay)', testOverlayEngineCoversLoadingAndLock],
+  ['style.css: فهرست مطالب + سربرگ‌های یک‌دست + @media در بخش آخر + انتخابگرها حفظ شده', testStyleCssOrganized]
 ];
 
 let failed = 0;
