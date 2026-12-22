@@ -14,6 +14,8 @@
 // (جایگزینی: نگاشت کامل؛ ادغام: تکراری→موجود، تازه→جدید، بدون تکرار).
 // و برای v4.17.2 (باگ ۱۷): درخواست‌های TMDB بازیگر باید پشت‌سرهم با وقفهٔ ~۱ ثانیه باشند
 // (نه Promise.all موازی — بند ۵ منشور)؛ هر سه مسیر از fetchActorFullData مشترک استفاده می‌کنند.
+// و برای v4.17.3: باگ ۱۵ (نشان IMDb بدون لینک خالی)، ارقام جامانده با fmtNum، کامنت نسخهٔ فایل‌ها،
+// و سه نکتهٔ poster_app.py (چک‌باکس‌های فرزند، خواندن Tk var در Main Thread، حجم/Content-Type).
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -573,6 +575,145 @@ function testActorPathsUseSharedHelper() {
   }
 }
 
+// ── تست‌ها (v4.17.3) ────────────────────────────────────────
+
+// تابع واقعی ui.js را از سورس می‌برد و در همین context قابل‌صدا‌زدن می‌کند
+// (ui.js در هارنس لود نمی‌شود چون به DOM کامل نیاز دارد؛ فقط تابع‌های مستقل را می‌آوریم)
+function extractUiFunction(name) {
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const start = uiSrc.indexOf(`function ${name}(`);
+  if (start === -1) throw new Error(`تابع ${name} در ui.js پیدا نشد`);
+  const end = uiSrc.indexOf('\n}', start);
+  if (end === -1) throw new Error(`پایان تابع ${name} در ui.js پیدا نشد`);
+  return uiSrc.slice(start, end + 2);
+}
+
+function testImdbBadgeNoEmptyLink() {
+  resetState();
+  run(extractUiFunction('buildImdbBadgeHtml'));
+  try {
+    const withLink = sandbox.buildImdbBadgeHtml({ imdbRating: '8.5', imdbLink: 'https://www.imdb.com/title/tt1234567/' });
+    if (!withLink.startsWith('<a href="https://www.imdb.com/title/tt1234567/"') || !withLink.includes('imdb-badge-link') || !withLink.includes('8.5')) {
+      throw new Error(`buildImdbBadgeHtml با لینک معتبر باید <a href="..."> برگرداند — ${withLink}`);
+    }
+    for (const badLink of ['', 'N/A', undefined]) {
+      const html = sandbox.buildImdbBadgeHtml({ imdbRating: '8.5', imdbLink: badLink });
+      if (!html.includes('imdb-badge-link') || !html.includes('8.5')) {
+        throw new Error(`buildImdbBadgeHtml با لینک خالی باید نشان را نشان دهد — ${JSON.stringify(badLink)} → ${html}`);
+      }
+      if (/href=/.test(html) || /<a\s/.test(html)) {
+        throw new Error(`buildImdbBadgeHtml با لینک خالی نباید <a href=""> بسازد (کلیک تب خالی باز می‌کند؛ باگ ۱۵) — ${JSON.stringify(badLink)} → ${html}`);
+      }
+      if (!html.startsWith('<span')) {
+        throw new Error(`buildImdbBadgeHtml با لینک خالی باید <span> برگرداند — ${html}`);
+      }
+    }
+    if (sandbox.buildImdbBadgeHtml({ imdbRating: '', imdbLink: 'https://x/' }) !== '') {
+      throw new Error('buildImdbBadgeHtml بدون امتیاز باید رشتهٔ خالی برگرداند (رفتار قبلی)');
+    }
+  } finally {
+    run('delete globalThis.buildImdbBadgeHtml;');
+  }
+}
+
+function testFmtNumAndBanners() {
+  resetState();
+  run(`appSettings.digitStyle = 'fa';`);
+  try {
+    const fa2020 = run(`fmtNum(2020, { useGrouping: false })`);
+    if (fa2020 !== '۲۰۲۰') {
+      throw new Error(`fmtNum(2020, { useGrouping: false }) باید «۲۰۲۰» باشد (بدون جداکنندهٔ هزارگان — سال) — ${fa2020}`);
+    }
+    const fa1234 = run(`fmtNum(1234)`);
+    if (/[0-9]/.test(fa1234) || !fa1234.includes('۲۳۴')) {
+      throw new Error(`fmtNum(1234) با digitStyle=fa باید ارقام فارسی باشد — ${fa1234}`);
+    }
+
+    run(extractUiFunction('_sdBarRow'));
+    const bar = sandbox._sdBarRow('x', 1234, 2000);
+    if (bar.includes('1234') || !bar.includes('۱')) {
+      throw new Error(`_sdBarRow باید شمارنده را با fmtNum بنویسد — ${bar}`);
+    }
+
+    run(extractUiFunction('_updateWatchedResultsBanner'));
+    sandbox._updateWatchedResultsBanner(true, 1234, 'q', null, null);
+    const b1 = sandbox.document.getElementById('watchedResultsBanner').innerHTML;
+    if (b1.includes('1234') || !b1.includes('۱')) {
+      throw new Error(`بنر دیده‌شده‌ها باید شمارنده را با fmtNum بنویسد — ${b1}`);
+    }
+
+    run(extractUiFunction('_updateWatchlistResultsBanner'));
+    sandbox._updateWatchlistResultsBanner(true, 1234, 'q', null, null);
+    const b2 = sandbox.document.getElementById('watchlistResultsBanner').innerHTML;
+    if (b2.includes('1234') || !b2.includes('۱')) {
+      throw new Error(`بنر فهرست تماشا باید شمارنده را با fmtNum بنویسد — ${b2}`);
+    }
+
+    run(`appSettings.digitStyle = 'en';`);
+    const barEn = sandbox._sdBarRow('x', 1234, 2000);
+    if (!barEn.includes('1,234')) {
+      throw new Error(`_sdBarRow با digitStyle=en باید «1,234» بنویسد — ${barEn}`);
+    }
+  } finally {
+    run(`appSettings.digitStyle = 'fa';`);
+  }
+}
+
+function testUiCountersUseFmtNum() {
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const required = [
+    ['fmtNum(itemsInOrder.length)', 'هدر صف تماشا'],
+    ['fmtNum(threshold)', 'عنوان «برترین‌های لیست تماشا»'],
+    ['fmtNum(filtered.length) بازیگر', 'شمارندهٔ فیلتر بازیگران'],
+    ['fmtNum(filtered.length) نتیجه', 'بنر نتیجهٔ بازیگران'],
+    ['fmtNum(actors.length)', 'شمارندهٔ ستون‌های بازیگران'],
+    ['fmtNum(currentYearFilter', 'سال در جعبهٔ فیلتر فعال'],
+    ['fmtNum(uiRatingFilter)', 'امتیاز در جعبهٔ فیلتر فعال']
+  ];
+  for (const [needle, where] of required) {
+    if (!uiSrc.includes(needle)) {
+      throw new Error(`ui.js: ${where} باید از fmtNum استفاده کند — «${needle}» پیدا نشد (ارقام جامانده)`);
+    }
+  }
+}
+
+function testVersionCommentsSynced() {
+  const verMatch = coreSrc.match(/const APP_VERSION = '([^']+)'/);
+  if (!verMatch) throw new Error('APP_VERSION در core.js پیدا نشد');
+  const version = verMatch[1];
+  for (const f of ['index.html', 'style.css', 'ui.js', 'poster_app.py']) {
+    const firstLine = readFileSync(path.join(rootDir, f), 'utf8').split('\n')[0];
+    if (!firstLine.includes(version)) {
+      throw new Error(`${f}: کامنت نسخهٔ خط اول باید ${version} باشد — الان: ${firstLine.trim()}`);
+    }
+  }
+}
+
+function testPosterAppNotes() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  // نکته ۱: چک‌باکس‌های فرزند «بازیگران» با والد همگام/غیرفعال شوند
+  if (!/def _sync_actor_children\(self\)/.test(py) || !/command=self\._sync_actor_children/.test(py)) {
+    throw new Error('poster_app.py: چک‌باکس‌های فرزند «بازیگران» باید با والد همگام شوند (نکته ۱)');
+  }
+  // نکته ۲: Thread پس‌زمینه نباید Tk var بخواند (مقادیر در Main Thread خوانده و پاس شوند)
+  const procStart = py.indexOf('def download_process(');
+  if (procStart === -1) throw new Error('download_process در poster_app.py پیدا نشد');
+  const procEnd = py.indexOf('\n    def ', procStart + 10);
+  const procBody = py.slice(procStart, procEnd === -1 ? py.length : procEnd);
+  if (/(?:self\.(?:download_movies|download_actors|download_actor_photos|download_actor_films|clean_orphans|optimize_posters|file_path)\.get\()/.test(procBody)) {
+    throw new Error('poster_app.py: download_process نباید از Thread پس‌زمینه Tk var بخواند — مقادیر در Main Thread خوانده و پاس شوند (نکته ۲)');
+  }
+  // نکته ۳+۴: فایل ۰بایتی و پاسخ غیرتصویری
+  if (!/def _is_valid_image_file\(/.test(py) || !/def _is_image_response\(/.test(py)) {
+    throw new Error('poster_app.py: _is_valid_image_file/_is_image_response برای چک حجم و Content-Type لازم است (نکته ۳+۴)');
+  }
+  const validUses = (procBody.match(/_is_valid_image_file\(/g) || []).length;
+  const respUses = (procBody.match(/_is_image_response\(/g) || []).length;
+  if (validUses < 3 || respUses < 3) {
+    throw new Error(`poster_app.py: هر سه مسیر دانلود باید حجم فایل موجود و Content-Type را چک کنند — valid=${validUses} resp=${respUses} (نکته ۳+۴)`);
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -586,7 +727,12 @@ const tests = [
   ['ایمپورت: بک‌آپ قدیمی (بدون watchQueue) در ادغام صف فعلی را دست نمی‌زند', testWatchQueueOldBackupMergeUntouched],
   ['بازیگر: آپدیت خودکار باید دو درخواست را پشت‌سرهم با وقفهٔ ~۱ ثانیه بفرستد (باگ ۱۷)', testActorBackgroundUpdateSequential],
   ['بازیگر: fetchActorFullData — ترتیب، وقفه، strict و غیر strict (باگ ۱۷)', testFetchActorFullDataHelper],
-  ['بازیگر: هر سه مسیر از fetchActorFullData استفاده می‌کنند و Promise.all ندارند (باگ ۱۷)', testActorPathsUseSharedHelper]
+  ['بازیگر: هر سه مسیر از fetchActorFullData استفاده می‌کنند و Promise.all ندارند (باگ ۱۷)', testActorPathsUseSharedHelper],
+  ['نشان IMDb بدون لینک باید <span> باشد نه <a href=""> (باگ ۱۵)', testImdbBadgeNoEmptyLink],
+  ['ارقام: fmtNum (useGrouping) + ردیف نوار آمار و بنرها باید از fmtNum بگذرند', testFmtNumAndBanners],
+  ['ارقام: صف تماشا، برترین‌ها، بازیگران و جعبهٔ فیلتر باید از fmtNum بگذرند', testUiCountersUseFmtNum],
+  ['کامنت نسخهٔ خط اول فایل‌ها با APP_VERSION هماهنگ است', testVersionCommentsSynced],
+  ['poster_app.py: سه نکته (چک‌باکس فرزند، Tk var در Main Thread، حجم/Content-Type)', testPosterAppNotes]
 ];
 
 let failed = 0;
