@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.6';
+const APP_VERSION = '4.16.7';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -2741,7 +2741,12 @@ function setupFormListeners() {
         const watchedToField = document.getElementById('watchedToField');
         watchedToField.style.display = (type === 'series' && status === 'watched') ? '' : 'none';
     };
-    document.querySelectorAll('input[name="type"], input[name="status"]').forEach(radio => radio.addEventListener('change', updateInputsVisibility));
+    // 🔧 v4.16.7 (باگ ۷): لیسنرها فقط یک بار ثبت شوند (بند ۲ منشور) —
+    // صدا زدن دوباره بعد از هر ثبت فرم (برای visibility بعد از reset) دیگر لیسنر تکراری اضافه نمی‌کند
+    if (!document.body.dataset.formListenersBound) {
+        document.querySelectorAll('input[name="type"], input[name="status"]').forEach(radio => radio.addEventListener('change', updateInputsVisibility));
+        document.body.dataset.formListenersBound = '1';
+    }
     updateInputsVisibility();
 }
 
