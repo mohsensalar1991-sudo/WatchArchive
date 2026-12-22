@@ -1109,6 +1109,53 @@ function testUiJsWindowExportsPreserved() {
   if (missing.length) throw new Error(`ui.js: این window exportها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.2)`);
 }
 
+// ── تست‌ها (v4.18.3 — مرتب‌کردن بلوک‌های کد) ──────────────────
+
+function testUiJsBlocksInRightSections() {
+  const src = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const headerRe = /^\/\/ ===== (\d+)\. (.+?) =====\s*$/gm;
+  const marks = [];
+  let m;
+  while ((m = headerRe.exec(src))) marks.push({ n: parseInt(m[1], 10), idx: m.index });
+  if (marks.length < 23) throw new Error(`ui.js: برای تست جای بلوک‌ها باید ۲۳ سربرگ بخش باشد — الان ${marks.length} (v4.18.3)`);
+  const sectionOf = (idx) => {
+    let s = 0;
+    for (const h of marks) { if (h.idx < idx) s = h.n; else break; }
+    return s;
+  };
+  const mustBeIn = [
+    ['function buildPosterHtml(', 1],
+    ['function prepareAndRenderWatchlist(', 3],
+    ['function addItemToCollection(', 4],
+    ['function renderStats(', 5],
+    ['function checkBackupReminder(', 6],
+    ["document.getElementById('editForm').addEventListener('submit'", 7],
+    ['window.markAsWatched', 7],
+    ['function openOverlay(', 8],
+    ['function setupSettingsPanel(', 10],
+    ['window.renderUpdateLogCard', 10],
+    ['function setupScrollToTopButton(', 11],
+    ['window.openImageModal', 12],
+    ['function generateLinkedNames(', 13],
+    ['function checkAndRenderNewSeasons(', 14],
+    ['function _resetAllFilterState(', 15],
+    ['async function runSilentHealer(', 16],
+    ['window.filterByCountryUI', 17],
+    ['function renderWatchlistBests(', 18],
+    ['function renderWatchQueue(', 19],
+    ['function renderTrash(', 20],
+    ['function getPopularNotes(', 21],
+    ['function renderActorsTab(', 22],
+    ['function _ebBindList(', 23]
+  ];
+  for (const [needle, want] of mustBeIn) {
+    const idx = src.indexOf(needle);
+    if (idx === -1) throw new Error(`ui.js: «${needle}» پیدا نشد (v4.18.3)`);
+    const got = sectionOf(idx);
+    if (got !== want) throw new Error(`ui.js: «${needle}» باید در بخش ${want} باشد — الان در بخش ${got} است (v4.18.3)`);
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1140,7 +1187,8 @@ const tests = [
   ['style.css: فهرست مطالب + سربرگ‌های یک‌دست + @media در بخش آخر + انتخابگرها حفظ شده', testStyleCssOrganized],
   ['ui.js: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.2)', testUiJsOrganized],
   ['ui.js: همهٔ ۷۲ تابع top-level بعد از بازچینش سر جایشان هستند', testUiJsFunctionsPreserved],
-  ['ui.js: همهٔ window exportها بعد از بازچینش سر جایشان هستند', testUiJsWindowExportsPreserved]
+  ['ui.js: همهٔ window exportها بعد از بازچینش سر جایشان هستند', testUiJsWindowExportsPreserved],
+  ['ui.js: هر بلوک در بخش درست خودش است (۲۳ بخش — v4.18.3)', testUiJsBlocksInRightSections]
 ];
 
 let failed = 0;
