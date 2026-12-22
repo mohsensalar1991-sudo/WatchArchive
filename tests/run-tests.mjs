@@ -1264,6 +1264,56 @@ function testCoreJsBlocksInRightSections() {
   }
 }
 
+// ── تست‌ها (v4.18.6 — مرتب‌سازی index.html) ───────────────────
+
+const INDEX_HTML_MUST_IDS = ['backupReminder', 'backupReminderText', 'headerVersion', 'masterSearchInput', 'clearSearchBtn', 'quickSearchResults', 'eb-nav-btn', 'eb-badge', 'importFile', 'tabBtn-watched', 'tabBtn-watchlist', 'tabBtn-collections', 'tabBtn-actors', 'tabBtn-stats', 'tabBtn-settings', 'actors', 'trash', 'watched', 'watchlist', 'collections', 'stats', 'settings', 'actorSearchInput', 'actorSearchResults', 'actorsFilterBar', 'actorFilterInput', 'actorSortSelect', 'actorFilterCount', 'actorsResultsBanner', 'actorsFemaleRow', 'actorsFemaleCount', 'actorsFemaleGrid', 'actorsMaleRow', 'actorsMaleCount', 'actorsMaleGrid', 'actorsEmptyState', 'trashRetentionNote', 'trashCount', 'trashList', 'entryForm', 'typeMovie', 'typeSeries', 'statusWatched', 'statusWatchlist', 'title', 'fetchBtn', 'titleSuggestions', 'year', 'ratingField', 'rating', 'watchedToField', 'watched_to', 'imdbLink', 'imdbRatingHidden', 'runtimeHidden', 'directorHidden', 'actorsHidden', 'posterHidden', 'imdbIdHidden', 'totalEpisodesHidden', 'totalSeasonsHidden', 'countryHidden', 'genreCheckboxes', 'noteInputContainer', 'notes', 'noteSuggestions', 'sortSelect', 'genreFilterSelect', 'countryFilterSelect', 'ratingFilterSelect', 'watchedResultsBanner', 'movieCount', 'movieList', 'seriesCount', 'seriesList', 'watchQueueContainer', 'watchQueueHeaderText', 'watchQueueList', 'watchlistBestsContainer', 'watchlistBestsHeaderText', 'watchlistBestsList', 'newSeasonAlertContainer', 'newSeasonList', 'watchlistSortSelect', 'watchlistGenreFilterSelect', 'watchlistCountryFilterSelect', 'watchlistRatingFilterSelect', 'watchlistFilterRow2', 'watchlistResultsBanner', 'rewatchCount', 'rewatchList', 'newSeasonQueueCount', 'unwatchedCount', 'newSeasonQueueList', 'unwatchedList', 'collectionsNavFilterInput', 'collectionsList', 'activeCollectionHeader', 'activeCollectionTitle', 'activeCollectionCount', 'collectionSortSelect', 'collectionFilterInput', 'collectionResultsBanner', 'collectionItemsList', 'spSearch', 'spSearchClear', 'spNav', 'sp-appearance', 'sp-behavior', 'sp-stats', 'sp-sources', 'sp-updates', 'sp-data', 'sp-about', 'spEmpty', 'backToTopBtn', 'editModal', 'modalTitle', 'editForm', 'editId', 'editRating', 'modalWatchedToContainer', 'editWatchedTo', 'modalGenreCheckboxes', 'editImdbLink', 'editNotes', 'editNoteSugg', 'markWatchedModal', 'mw-title', 'mw-id', 'mw-rating', 'mw-series-section', 'mw-watched-to', 'mw-notes', 'mwNoteSugg', 'collectionModal', 'collectionModalList', 'itemPreviewModal', 'previewModalBody', 'randomModal', 'randomResultContent', 'loadingOverlay', 'imageModal', 'fullImage', 'fullImageCaption', 'bulkActionBar', 'selectedCount', 'ebPanel', 'eb-panel-count', 'eb-real-count', 'eb-net-count', 'eb-search', 'eb-hide-network', 'eb-group', 'eb-hint', 'eb-log-list', 'eb-footer-info'];
+
+function testIndexHtmlOrganized() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  // ۱) سربرگ بخش‌ها با قالب یک‌دست: <!-- ===== N. title ===== -->
+  const headerRe = /^<!-- ===== (\d+)\. (.+?) ===== -->\s*$/gm;
+  const headers = [];
+  let m;
+  while ((m = headerRe.exec(html))) headers.push({ n: parseInt(m[1], 10), title: m[2].trim(), idx: m.index });
+  if (headers.length < 12) throw new Error(`index.html: باید حداقل ۱۲ بخش سربرگ‌دار باشد — الان ${headers.length} بخش (v4.18.6)`);
+  headers.forEach((h, i) => {
+    if (h.n !== i + 1) throw new Error(`index.html: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.6)`);
+  });
+  // ۲) فهرست مطالب (بلوک <!-- TOC ... TOC -->) بالای فایل و دقیقاً مطابق سربرگ‌ها
+  const tocM = html.match(/<!-- TOC\r?\n([\s\S]*?)\r?\nTOC -->/);
+  if (!tocM) throw new Error('index.html: فهرست مطالب (بلوک <!-- TOC ... TOC -->) بالای فایل نیست (v4.18.6)');
+  if (tocM.index > headers[0].idx) throw new Error('index.html: فهرست مطالب باید قبل از اولین سربرگ بخش باشد (v4.18.6)');
+  const toc = tocM[1].split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const mm = l.match(/^(\d+)\. (.+)$/);
+    return mm ? { n: parseInt(mm[1], 10), title: mm[2].trim() } : null;
+  }).filter(Boolean);
+  if (toc.length !== headers.length) throw new Error(`index.html: تعداد فهرست مطالب (${toc.length}) با سربرگ‌ها (${headers.length}) نمی‌خواند (v4.18.6)`);
+  toc.forEach((t, i) => {
+    if (t.n !== headers[i].n || t.title !== headers[i].title) {
+      throw new Error(`index.html: فهرست مطالب با سربرگ ${i + 1} نمی‌خواند — «${t.title}» در برابر «${headers[i].title}» (v4.18.6)`);
+    }
+  });
+  // ۳) هیچ بخشی خالی نیست (بعد از هر سربرگ، دست‌کم یک خط محتوای غیرکامنت تا سربرگ بعدی)
+  headers.forEach((h, i) => {
+    const start = html.indexOf('\n', h.idx) + 1;
+    const end = i + 1 < headers.length ? headers[i + 1].idx : html.length;
+    const body = html.slice(start, end);
+    const hasCode = body.split(/\r?\n/).some(line => {
+      const t = line.trim();
+      return t && !t.startsWith('<!--') && !t.startsWith('//') && !t.startsWith('/*') && !t.startsWith('*') && !t.startsWith('-->');
+    });
+    if (!hasCode) throw new Error(`index.html: بخش ${h.n} («${h.title}») هیچ محتوایی ندارد (v4.18.6)`);
+  });
+}
+
+function testIndexHtmlIdsPreserved() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const all = html.match(/\bid="[A-Za-z0-9_-]+"/g) || [];
+  if (all.length < 196) throw new Error(`index.html: تعداد idها از ۱۹۶ کمتر شد — الان ${all.length} (v4.18.6)`);
+  const missing = INDEX_HTML_MUST_IDS.filter(id => !html.includes(`id="${id}"`));
+  if (missing.length) throw new Error(`index.html: این idها در بازچینش گم شدند — ${missing.join('، ')} (v4.18.6)`);
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1299,7 +1349,9 @@ const tests = [
   ['ui.js: هر بلوک در بخش درست خودش است (۲۳ بخش — v4.18.3)', testUiJsBlocksInRightSections],
   ['core.js: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.4)', testCoreJsOrganized],
   ['core.js: همهٔ تابع‌ها/window exportها/وضعیت سراسری بعد از بازچینش سر جایشان هستند', testCoreJsDeclarationsPreserved],
-  ['core.js: هر بلوک در بخش درست خودش است (۲۵ بخش — v4.18.5)', testCoreJsBlocksInRightSections]
+  ['core.js: هر بلوک در بخش درست خودش است (۲۵ بخش — v4.18.5)', testCoreJsBlocksInRightSections],
+  ['index.html: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.6)', testIndexHtmlOrganized],
+  ['index.html: هیچ id حذف/عوض نشده (۱۹۶ id + فهرست حیاتی)', testIndexHtmlIdsPreserved]
 ];
 
 let failed = 0;
