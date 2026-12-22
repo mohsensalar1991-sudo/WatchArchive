@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.0';
+const APP_VERSION = '4.16.1';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی

@@ -953,7 +953,7 @@ function _computeStatsData() {
             } else {
                 let seasonNum = 1;
                 if (i.watchedTo) {
-                    const match = i.watchedTo.match(/\d+/);
+                    const match = String(i.watchedTo).match(/\d+/);
                     if (match) seasonNum = parseInt(match[0]);
                 }
                 watchedEpisodeCount = seasonNum * 10;
@@ -1489,7 +1489,7 @@ window.submitMarkWatched = async () => {
         } else {
             // If user left it blank, assume they watched everything available
             if (item.apiTotalSeasons > 0) {
-                item.watchedTo = item.apiTotalSeasons;
+                item.watchedTo = String(item.apiTotalSeasons);
             }
         }
     }
