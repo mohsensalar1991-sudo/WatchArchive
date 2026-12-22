@@ -10,6 +10,8 @@
 //   • باگ ۱۲: تشخیص تکراری در ایمپورت O(n²) با normalizeString در هر مقایسه
 //   • باگ ۱۳: push شدن آرایه‌های RAM داخل db.transaction (ناهمگامی در صورت rollback)
 // روی کد فعلی این تست‌ها باید FAIL شوند؛ بعد از v4.17.0 باید PASS شوند.
+// و برای v4.17.1 (باگ ۱۴): صف تماشا در بک‌آپ باید با نگاشت شناسهٔ آیتم‌ها برگردد
+// (جایگزینی: نگاشت کامل؛ ادغام: تکراری→موجود، تازه→جدید، بدون تکرار).
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -198,12 +200,13 @@ run(`
 
 // ── کمکی‌ها ───────────────────────────────────────────────
 function resetState() {
-  run('mediaLibrary = []; collectionsLibrary = []; actorsLibrary = []; updateLogsCache = []; currentCollectionId = null;');
+  run('mediaLibrary = []; collectionsLibrary = []; actorsLibrary = []; updateLogsCache = []; currentCollectionId = null; appSettings.watchQueue = [];');
   fake.tables.media = [];
   fake.tables.collections = [];
   fake.tables.actors = [];
   fake.tables.updateLogs = [];
   fake.tables.settings = [];
+  storageMap.delete('mediaArchiveSettings');
   fake.control.failMediaAddAt = Infinity;
   fake.control.mediaAddCalls = 0;
 }
@@ -217,6 +220,18 @@ function state() {
     firstColIds: mediaLibrary[0] && Array.isArray(mediaLibrary[0].collectionIds) ? mediaLibrary[0].collectionIds : null,
     lastColIds: mediaLibrary.length && Array.isArray(mediaLibrary[mediaLibrary.length - 1].collectionIds) ? mediaLibrary[mediaLibrary.length - 1].collectionIds : null
   })`));
+}
+
+function queueState() {
+  return JSON.parse(run(`JSON.stringify({
+    queue: appSettings.watchQueue,
+    ids: mediaLibrary.map(m => ({ id: m.id, imdbID: m.imdbID }))
+  })`));
+}
+
+function storedQueue() {
+  const raw = storageMap.get('mediaArchiveSettings');
+  return raw ? JSON.parse(raw).watchQueue : null;
 }
 
 function makeMedia(i, extra = {}) {
@@ -344,6 +359,90 @@ async function testMergeSuccessAddsAll() {
   if (fake.tables.media.length !== N) throw new Error(`DB باید ${N} آیتم داشته باشد — الان ${fake.tables.media.length}`);
 }
 
+async function testWatchQueueReplaceRemap() {
+  resetState();
+  run(`appSettings.watchQueue = [999];`);
+  const data = {
+    collections: [],
+    actors: [],
+    media: [
+      { ...makeMedia(1), id: 5, status: 'watchlist' },
+      { ...makeMedia(2), id: 7, status: 'watchlist' }
+    ],
+    watchQueue: [7, 5, 5, 123] // 123 در بک‌آپ نیست؛ 5 تکراری
+  };
+  await sandbox.executeImport(data, true);
+  let qs = queueState();
+  if (qs.ids.length !== 2) throw new Error(`جایگزینی: باید ۲ آیتم ساخته شود — الان ${qs.ids.length}`);
+  const id1 = qs.ids.find(x => x.imdbID === 'tt100001').id;
+  const id2 = qs.ids.find(x => x.imdbID === 'tt100002').id;
+  const expected = [id2, id1];
+  if (JSON.stringify(qs.queue) !== JSON.stringify(expected)) {
+    throw new Error(`جایگزینی: صف باید به شناسه‌های جدید نگاشت شود (ترتیب حفظ، تکراری/ناموجود حذف) — ${JSON.stringify(qs.queue)} در برابر ${JSON.stringify(expected)} (باگ ۱۴)`);
+  }
+  const stored = storedQueue();
+  if (!stored || JSON.stringify(stored) !== JSON.stringify(expected)) {
+    throw new Error(`جایگزینی: صف نگاشت‌شده باید در localStorage ذخیره شود — ${JSON.stringify(stored)} (باگ ۱۴)`);
+  }
+
+  // بک‌آپ قدیمی (بدون watchQueue) با جایگزینی → کتابخانه عوض می‌شود، پس صف باید خالی شود
+  const oldBackup = { collections: [], actors: [], media: [{ ...makeMedia(3), id: 9, status: 'watchlist' }] };
+  await sandbox.executeImport(oldBackup, true);
+  qs = queueState();
+  if (qs.ids.length !== 1) throw new Error(`جایگزینی بک‌آپ قدیمی: باید ۱ آیتم ساخته شود — الان ${qs.ids.length}`);
+  if (!Array.isArray(qs.queue) || qs.queue.length !== 0) {
+    throw new Error(`جایگزینی بک‌آپ قدیمی (بدون watchQueue): صف باید خالی شود — الان ${JSON.stringify(qs.queue)} (باگ ۱۴)`);
+  }
+}
+
+async function testWatchQueueMergeRemap() {
+  resetState();
+  // آیتم موجود روی دستگاه (tt100001) با شناسهٔ فعلی A
+  await sandbox.executeImport({ collections: [], actors: [], media: [{ ...makeMedia(1), status: 'watchlist' }] }, false);
+  let qs = queueState();
+  const a = qs.ids.find(x => x.imdbID === 'tt100001').id;
+  run(`appSettings.watchQueue = [${a}];`);
+
+  // بک‌آپ: آیتم تکراری (tt100001 با شناسهٔ قدیم 99) + آیتم تازه (tt100002 با شناسهٔ قدیم 100)
+  const data = {
+    collections: [],
+    actors: [],
+    media: [
+      { ...makeMedia(1), id: 99, status: 'watchlist' },
+      { ...makeMedia(2), id: 100, status: 'watchlist' }
+    ],
+    watchQueue: [99, 100, 100, 42]
+  };
+  await sandbox.executeImport(data, false);
+  qs = queueState();
+  if (qs.ids.length !== 2) throw new Error(`ادغام: باید ۲ آیتم باشد (موجود + تازه) — الان ${qs.ids.length}`);
+  const b = qs.ids.find(x => x.imdbID === 'tt100002').id;
+  const expected = [a, b];
+  if (JSON.stringify(qs.queue) !== JSON.stringify(expected)) {
+    throw new Error(`ادغام: صف فعلی باید بماند و تازه‌های صف (99→موجود، 100→جدید، بدون تکرار) به انتهایش اضافه شوند — ${JSON.stringify(qs.queue)} در برابر ${JSON.stringify(expected)} (باگ ۱۴)`);
+  }
+  const stored = storedQueue();
+  if (!stored || JSON.stringify(stored) !== JSON.stringify(expected)) {
+    throw new Error(`ادغام: صف ادغام‌شده باید در localStorage ذخیره شود — ${JSON.stringify(stored)} (باگ ۱۴)`);
+  }
+}
+
+async function testWatchQueueOldBackupMergeUntouched() {
+  resetState();
+  await sandbox.executeImport({ collections: [], actors: [], media: [{ ...makeMedia(1), status: 'watchlist' }] }, false);
+  let qs = queueState();
+  const a = qs.ids.find(x => x.imdbID === 'tt100001').id;
+  run(`appSettings.watchQueue = [${a}];`);
+
+  // بک‌آپ قدیمی — اصلاً فیلد watchQueue ندارد
+  await sandbox.executeImport({ collections: [], actors: [], media: [{ ...makeMedia(2), status: 'watchlist' }] }, false);
+  qs = queueState();
+  if (qs.ids.length !== 2) throw new Error(`ادغام بک‌آپ قدیمی: باید ۲ آیتم باشد — الان ${qs.ids.length}`);
+  if (JSON.stringify(qs.queue) !== JSON.stringify([a])) {
+    throw new Error(`ادغام بک‌آپ قدیمی (بدون watchQueue): صف فعلی نباید دست بخورد — الان ${JSON.stringify(qs.queue)} (باگ ۱۴)`);
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -351,7 +450,10 @@ const tests = [
   ['ایمپورت: تکراری‌ها (داخل فایل و Merge) باید مثل قبل گرفته شوند', testDuplicateDetection],
   ['ایمپورت: نگاشت کالکشن‌ها (جدید و موجود به‌نام) باید درست باشد', testCollectionMapping],
   ['ایمپورت: بازیگران با tmdbId تکراری باید یکی شوند', testActorDedupe],
-  ['ایمپورت: Merge موفق باید RAM=DB را نگه دارد', testMergeSuccessAddsAll]
+  ['ایمپورت: Merge موفق باید RAM=DB را نگه دارد', testMergeSuccessAddsAll],
+  ['ایمپورت: صف تماشا در جایگزینی باید به شناسه‌های جدید نگاشت شود (باگ ۱۴)', testWatchQueueReplaceRemap],
+  ['ایمپورت: صف تماشا در ادغام باید نگاشت و بدون تکرار اضافه شود (باگ ۱۴)', testWatchQueueMergeRemap],
+  ['ایمپورت: بک‌آپ قدیمی (بدون watchQueue) در ادغام صف فعلی را دست نمی‌زند', testWatchQueueOldBackupMergeUntouched]
 ];
 
 let failed = 0;
