@@ -4,6 +4,14 @@
 
 ---
 
+## 🟢 v4.18.7 — بازچینش poster_app.py (۱۰ بخش + فهرست مطالب، فقط کامنت پایتونی و بدون تغییر کد)
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۸ تست PASS؛ قبل از بازچینش: تست ساختار poster_app.py FAIL بود)
+- [ ] `poster_app.py` روی ویندوز اجرا شود: پنجره مثل قبل باز شود، فایل بک‌آپ انتخاب شود و دکمهٔ «شروع دانلود بهینه» فعال شود
+- [ ] کنسول (F12) در سایت خطای تازه ندارد
+
+---
+
 ## 🟢 v4.18.6 — بازچینش index.html (۲۰ بخش + فهرست مطالب، فقط کامنت HTML و بدون تغییر کد)
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۶ تست PASS؛ قبل از بازچینش: تست ساختار index.html FAIL بود)

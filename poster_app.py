@@ -1,4 +1,24 @@
-# APP_VERSION = 4.18.6
+# APP_VERSION = 4.18.7
+# ================================================================
+# WatchArchive — poster_app.py
+# ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «# ===== N. عنوان =====» شروع می‌شود
+# و در فهرست مطالب زیر آمده؛ بخش تازه فقط داخل بخش خودش نوشته می‌شود.
+# ================================================================
+#
+# TOC
+# 1. سربرگ، ورودی‌ها و کتابخانه‌های اختیاری (Header, imports & optional libraries)
+# 2. کلاس اصلی: آغاز و بستن پنجره (App class: init & close)
+# 3. ساخت ویجت‌ها (Widgets)
+# 4. همگام‌سازی و به‌روزرسانی UI (UI sync & updates)
+# 5. انتخاب فایل و راهنما (File picker & help)
+# 6. آدرس بهینه و بهینه‌سازی تصویر (Optimized URL & image optimizer)
+# 7. اعتبارسنجی تصویر و شروع دانلود (Image validation & start)
+# 8. پردازش دانلود: پاک‌سازی، فیلم‌ها، بازیگران، بهینه‌سازی، گزارش (Download process)
+# 9. بازنشانی UI (Reset UI)
+# 10. اجرای برنامه (Entry point)
+# TOC
+
+# ===== 1. سربرگ، ورودی‌ها و کتابخانه‌های اختیاری (Header, imports & optional libraries) =====
 import os
 import io
 import json
@@ -28,6 +48,7 @@ except ImportError:
     PIL_INSTALLED = False
     RESAMPLE_FILTER = None
 
+# ===== 2. کلاس اصلی: آغاز و بستن پنجره (App class: init & close) =====
 class PosterDownloaderApp:
     def __init__(self, root):
         self.root = root
@@ -73,6 +94,7 @@ class PosterDownloaderApp:
         else:
             self.root.destroy()
 
+# ===== 3. ساخت ویجت‌ها (Widgets) =====
     def create_widgets(self):
         header_lbl = tk.Label(self.root, text="📥 دانلودر هوشمند پوستر (فیلم‌ها + بازیگران)", font=("Segoe UI", 12, "bold"), bg="#f0f0f0")
         header_lbl.pack(fill="x", pady=5)
@@ -156,6 +178,7 @@ class PosterDownloaderApp:
         self.lbl_status = ttk.Label(self.root, text="منتظر انتخاب فایل...", font=("Segoe UI", 9), justify="right")
         self.lbl_status.pack(anchor="e", padx=15, pady=2)
 
+# ===== 4. همگام‌سازی و به‌روزرسانی UI (UI sync & updates) =====
     def _sync_actor_children(self):
         # 🔧 v4.17.3 (نکته ۱): وقتی «دانلود دیتای بازیگر» خاموش است، چک‌باکس‌های فرزند
         # (عکس پروفایل/پوستر فیلموگرافی) غیرفعال می‌شوند تا کاربر گمان نکند دانلود می‌شوند —
@@ -206,6 +229,7 @@ class PosterDownloaderApp:
             return
         self.root.after(0, lambda: self.lbl_status.config(text=text, **kwargs))
 
+# ===== 5. انتخاب فایل و راهنما (File picker & help) =====
     def browse_file(self):
         filename = filedialog.askopenfilename(title="انتخاب فایل JSON", filetypes=(("JSON Files", "*.json"), ("All Files", "*.*")))
         if filename:
@@ -235,6 +259,7 @@ class PosterDownloaderApp:
                "نیازمند کتابخانه Pillow است (pip install Pillow).")
         messagebox.showinfo("راهنما", msg)
 
+# ===== 6. آدرس بهینه و بهینه‌سازی تصویر (Optimized URL & image optimizer) =====
     def get_optimized_url(self, url, url_type="movie"):
         if not url: return None
         
@@ -299,6 +324,7 @@ class PosterDownloaderApp:
         except Exception:
             return 'error', 0, 0
 
+# ===== 7. اعتبارسنجی تصویر و شروع دانلود (Image validation & start) =====
     @staticmethod
     def _is_valid_image_file(file_path):
         # 🔧 v4.17.3 (نکته ۳): فایل ۰بایتی/خراب (مثلاً از قطع اتصال قبلی) نباید برای همیشه skip شود —
@@ -339,6 +365,7 @@ class PosterDownloaderApp:
         self.btn_start.config(state="disabled")
         threading.Thread(target=self.download_process, args=(opts,)).start()
 
+# ===== 8. پردازش دانلود: پاک‌سازی، فیلم‌ها، بازیگران، بهینه‌سازی، گزارش (Download process) =====
     def download_process(self, opts):
         json_path = opts['json_path']
         script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -571,6 +598,7 @@ class PosterDownloaderApp:
         self.root.after(0, lambda: messagebox.showinfo("پایان", msg))
         self.reset_ui()
 
+# ===== 9. بازنشانی UI (Reset UI) =====
     def reset_ui(self):
         self.is_downloading = False
         # 🔧 Fix (Thread-Safety Bug): reset_ui از داخل download_process (Thread پس‌زمینه)
@@ -582,6 +610,7 @@ class PosterDownloaderApp:
             self.lbl_status.config(text="عملیات پایان یافت", foreground="green")
         self.root.after(0, _do_reset)
 
+# ===== 10. اجرای برنامه (Entry point) =====
 if __name__ == "__main__":
     root = tk.Tk()
     app = PosterDownloaderApp(root)
