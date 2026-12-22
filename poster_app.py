@@ -1,4 +1,4 @@
-# APP_VERSION = 1.9.5
+# APP_VERSION = 4.17.3
 import os
 import io
 import json
@@ -114,12 +114,13 @@ class PosterDownloaderApp:
         # ستون ۳ (چپ‌ترین) - بازیگران
         actor_frame = ttk.LabelFrame(cols_container, text="⭐ بازیگران", padding=5, labelanchor="ne")
         actor_frame.pack(side="right", fill="both", expand=True, padx=2)
-        chk_actors = ttk.Checkbutton(actor_frame, text="دانلود دیتای بازیگر", variable=self.download_actors)
-        chk_actors.pack(anchor="e", pady=2)
-        chk_actor_photos = ttk.Checkbutton(actor_frame, text="عکس پروفایل (Profiles)", variable=self.download_actor_photos)
-        chk_actor_photos.pack(anchor="e", padx=(0, 15), pady=2)
-        chk_actor_films = ttk.Checkbutton(actor_frame, text="پوستر فیلموگرافی", variable=self.download_actor_films)
-        chk_actor_films.pack(anchor="e", padx=(0, 15), pady=2)
+        # 🔧 v4.17.3 (نکته ۱): چک‌باکس‌های فرزند با والد همگام می‌شوند (والد خاموش → غیرفعال/خاکستری)
+        self.chk_actors = ttk.Checkbutton(actor_frame, text="دانلود دیتای بازیگر", variable=self.download_actors, command=self._sync_actor_children)
+        self.chk_actors.pack(anchor="e", pady=2)
+        self.chk_actor_photos = ttk.Checkbutton(actor_frame, text="عکس پروفایل (Profiles)", variable=self.download_actor_photos)
+        self.chk_actor_photos.pack(anchor="e", padx=(0, 15), pady=2)
+        self.chk_actor_films = ttk.Checkbutton(actor_frame, text="پوستر فیلموگرافی", variable=self.download_actor_films)
+        self.chk_actor_films.pack(anchor="e", padx=(0, 15), pady=2)
 
         # متن راهنمای زیر ستون‌ها (راست‌چین)
         info_text = ttk.Label(settings_frame, 
@@ -153,6 +154,14 @@ class PosterDownloaderApp:
 
         self.lbl_status = ttk.Label(self.root, text="منتظر انتخاب فایل...", font=("Segoe UI", 9), justify="right")
         self.lbl_status.pack(anchor="e", padx=15, pady=2)
+
+    def _sync_actor_children(self):
+        # 🔧 v4.17.3 (نکته ۱): وقتی «دانلود دیتای بازیگر» خاموش است، چک‌باکس‌های فرزند
+        # (عکس پروفایل/پوستر فیلموگرافی) غیرفعال می‌شوند تا کاربر گمان نکند دانلود می‌شوند —
+        # قبلاً روشن می‌ماندند ولی حلقهٔ بازیگران اصلاً اجرا نمی‌شد و هیچ پیامی هم داده نمی‌شد.
+        state = "normal" if self.download_actors.get() else "disabled"
+        self.chk_actor_photos.config(state=state)
+        self.chk_actor_films.config(state=state)
 
     def log(self, message, color="black"):
         # 🔧 Fix (Thread-Safety Bug — معادل «DOM Race Condition» در دنیای Tkinter):
@@ -274,21 +283,48 @@ class PosterDownloaderApp:
         except Exception:
             return 'error', 0, 0
 
+    @staticmethod
+    def _is_valid_image_file(file_path):
+        # 🔧 v4.17.3 (نکته ۳): فایل ۰بایتی/خراب (مثلاً از قطع اتصال قبلی) نباید برای همیشه skip شود —
+        # قبلاً فقط os.path.exists چک می‌شد و فایل ۰بایتی هرگز دوباره دانلود نمی‌شد.
+        try:
+            return os.path.exists(file_path) and os.path.getsize(file_path) > 0
+        except OSError:
+            return False
+
+    @staticmethod
+    def _is_image_response(res):
+        # 🔧 v4.17.3 (نکته ۴): اگر CDN به‌جای تصویر HTML برگرداند، نباید فایل .jpg خراب ذخیره شود —
+        # فقط Content-Type غیرتصویری (text/html، application/json و...) رد می‌شود؛ هدر خالی (سرور ساده) مثل قبل قبول است.
+        ctype = (res.headers.get('Content-Type') or '').lower()
+        return (not ctype) or ctype.startswith('image/')
+
     def start_download_thread(self):
         if self.is_downloading: return
         if not self.file_path.get():
             messagebox.showwarning("توجه", "لطفا ابتدا یک فایل انتخاب کنید.")
             return
-        if not (self.download_movies.get() or self.download_actors.get() or self.clean_orphans.get() or self.optimize_posters.get()):
+        # 🔧 v4.17.3 (نکته ۲): همهٔ مقادیر Tk یک‌بار در Main Thread خوانده و به Thread پس‌زمینه پاس می‌شوند
+        # (خواندن BooleanVar/StringVar از Thread غیراصلی دسترسی به Tk از Thread دیگر است — بند ۲۷)
+        opts = {
+            'json_path': self.file_path.get(),
+            'download_movies': self.download_movies.get(),
+            'download_actors': self.download_actors.get(),
+            'download_actor_photos': self.download_actor_photos.get(),
+            'download_actor_films': self.download_actor_films.get(),
+            'clean_orphans': self.clean_orphans.get(),
+            'optimize_posters': self.optimize_posters.get(),
+        }
+        if not (opts['download_movies'] or opts['download_actors'] or opts['clean_orphans'] or opts['optimize_posters']):
             messagebox.showwarning("توجه", "لطفاً حداقل یک گزینه (دانلود، پاکسازی یا بهینه‌سازی) را انتخاب کنید.")
             return
 
         self.is_downloading = True
         self.btn_start.config(state="disabled")
-        threading.Thread(target=self.download_process).start()
+        threading.Thread(target=self.download_process, args=(opts,)).start()
 
-    def download_process(self):
-        json_path = self.file_path.get()
+    def download_process(self, opts):
+        json_path = opts['json_path']
         script_dir = os.path.dirname(os.path.abspath(__file__))
         
         # 📂 مسیرهای جدید ساختاریافته
@@ -296,8 +332,8 @@ class PosterDownloaderApp:
         actor_profiles_dir = os.path.join(script_dir, 'data', 'actor-posters', 'profiles')
         actor_films_dir = os.path.join(script_dir, 'data', 'actor-posters', 'movie-posters')
         
-        if self.download_movies.get() and not os.path.exists(movies_dir): os.makedirs(movies_dir)
-        if self.download_actors.get():
+        if opts['download_movies'] and not os.path.exists(movies_dir): os.makedirs(movies_dir)
+        if opts['download_actors']:
             if not os.path.exists(actor_profiles_dir): os.makedirs(actor_profiles_dir)
             if not os.path.exists(actor_films_dir): os.makedirs(actor_films_dir)
         
@@ -322,8 +358,8 @@ class PosterDownloaderApp:
             self.reset_ui()
             return
 
-        total_movies = len(media_list) if self.download_movies.get() else 0
-        total_actors = len(actors_list) if self.download_actors.get() else 0
+        total_movies = len(media_list) if opts['download_movies'] else 0
+        total_actors = len(actors_list) if opts['download_actors'] else 0
         
         self.log(f"📊 خلاصه آرشیو:\n   • فیلم/سریال: {total_movies}\n   • بازیگران: {total_actors}\n" + "-" * 50)
 
@@ -331,7 +367,7 @@ class PosterDownloaderApp:
                  'opt_done': 0, 'opt_skip': 0, 'opt_err': 0, 'opt_saved': 0}
 
         # === 🧹 بخش پاکسازی پوسترهای یتیم ===
-        if self.clean_orphans.get():
+        if opts['clean_orphans']:
             self.log("\n🗑️ در حال اسکن و پاکسازی پوسترهای یتیم...")
             expected_movies = {"Without-Poster.jpg", "without-poster.jpg"}
             expected_profiles = set()
@@ -379,7 +415,7 @@ class PosterDownloaderApp:
         current_item = 0
 
         # === ۱. دانلود پوستر فیلم‌های اصلی ===
-        if self.download_movies.get() and media_list:
+        if opts['download_movies'] and media_list:
             self.log("\n🎬 دانلود پوستر فیلم‌ها...")
             for i, item in enumerate(media_list):
                 current_item += 1
@@ -395,11 +431,11 @@ class PosterDownloaderApp:
                 opt_url = self.get_optimized_url(raw_url, "movie")
                 filename = f"{imdb_id}.jpg" if imdb_id else f"local_{internal_id}.jpg"
                 file_path = os.path.join(movies_dir, filename)
-                if os.path.exists(file_path): stats['ms'] += 1; continue
+                if self._is_valid_image_file(file_path): stats['ms'] += 1; continue
 
                 try:
                     res = session.get(opt_url, timeout=15)
-                    if res.status_code == 200:
+                    if res.status_code == 200 and self._is_image_response(res):
                         with open(file_path, 'wb') as f: f.write(res.content)
                         stats['md'] += 1; self.log(f"✅ {title}")
                     else:
@@ -407,7 +443,7 @@ class PosterDownloaderApp:
                 except Exception as e: stats['me'] += 1
 
         # === ۲. دانلود بخش بازیگران ===
-        if self.download_actors.get() and actors_list:
+        if opts['download_actors'] and actors_list:
             self.log("\n⭐ دانلود پوسترهای بازیگران...")
             for i, actor in enumerate(actors_list):
                 current_item += 1
@@ -420,16 +456,16 @@ class PosterDownloaderApp:
                 photo_url = actor.get('photoUrl')
 
                 # 👤 عکس پروفایل → profiles/
-                if self.download_actor_photos.get() and photo_url and photo_url != 'N/A':
+                if opts['download_actor_photos'] and photo_url and photo_url != 'N/A':
                     opt_url = self.get_optimized_url(photo_url, "actor_photo")
                     filename = f"{tmdb_id}.jpg" if tmdb_id else f"local_actor_{actor_id}.jpg"
                     file_path = os.path.join(actor_profiles_dir, filename)
                     
-                    if os.path.exists(file_path): stats['as'] += 1
+                    if self._is_valid_image_file(file_path): stats['as'] += 1
                     else:
                         try:
                             res = session.get(opt_url, timeout=15)
-                            if res.status_code == 200:
+                            if res.status_code == 200 and self._is_image_response(res):
                                 with open(file_path, 'wb') as f: f.write(res.content)
                                 stats['ad'] += 1; self.log(f"✅ پروفایل: {actor_name}")
                             else: stats['ae'] += 1
@@ -438,7 +474,7 @@ class PosterDownloaderApp:
                     stats['as'] += 1
 
                 # 🎞️ پوستر فیلموگرافی → movie-posters/
-                if self.download_actor_films.get():
+                if opts['download_actor_films']:
                     filmography = actor.get('filmography', [])
                     if filmography:
                         for film in filmography:
@@ -453,18 +489,18 @@ class PosterDownloaderApp:
                                 title_hash = hashlib.md5(film.get('title', '').encode('utf-8')).hexdigest()[:10]
                                 filename = f"film_{title_hash}.jpg"
                             file_path = os.path.join(actor_films_dir, filename)
-                            if os.path.exists(file_path): stats['afs'] += 1; continue
+                            if self._is_valid_image_file(file_path): stats['afs'] += 1; continue
 
                             try:
                                 res = session.get(opt_url, timeout=15)
-                                if res.status_code == 200:
+                                if res.status_code == 200 and self._is_image_response(res):
                                     with open(file_path, 'wb') as f: f.write(res.content)
                                     stats['afd'] += 1
                                 else: stats['afe'] += 1
                             except Exception: stats['afe'] += 1
 
         # === ۳. بهینه‌سازی حجم پوسترها (عرض > 1000px یا حجم > 1MB) ===
-        if self.optimize_posters.get():
+        if opts['optimize_posters']:
             if not PIL_INSTALLED:
                 self.log("\n⚠️ کتابخانه Pillow نصب نیست؛ مرحله بهینه‌سازی رد شد.")
             else:
@@ -499,20 +535,20 @@ class PosterDownloaderApp:
         # === گزارش نهایی ===
         self._set_progress(100)
         self.log("\n" + "=" * 50 + "\n✅ پایان عملیات\n" + "=" * 50)
-        if self.download_movies.get(): self.log(f"🎬 فیلم‌ها: ✅{stats['md']} | ⏭️{stats['ms']} | ❌{stats['me']}")
-        if self.download_actors.get():
-            if self.download_actor_photos.get(): self.log(f"👤 پروفایل‌ها: ✅{stats['ad']} | ⏭️{stats['as']} | ❌{stats['ae']}")
-            if self.download_actor_films.get(): self.log(f"🎞️ فیلموگرافی: ✅{stats['afd']} | ⏭️{stats['afs']} | ❌{stats['afe']}")
-        if self.clean_orphans.get(): self.log(f"🧹 پاکسازی: {stats['deleted']} فایل یتیم حذف شد.")
-        if self.optimize_posters.get() and PIL_INSTALLED:
+        if opts['download_movies']: self.log(f"🎬 فیلم‌ها: ✅{stats['md']} | ⏭️{stats['ms']} | ❌{stats['me']}")
+        if opts['download_actors']:
+            if opts['download_actor_photos']: self.log(f"👤 پروفایل‌ها: ✅{stats['ad']} | ⏭️{stats['as']} | ❌{stats['ae']}")
+            if opts['download_actor_films']: self.log(f"🎞️ فیلموگرافی: ✅{stats['afd']} | ⏭️{stats['afs']} | ❌{stats['afe']}")
+        if opts['clean_orphans']: self.log(f"🧹 پاکسازی: {stats['deleted']} فایل یتیم حذف شد.")
+        if opts['optimize_posters'] and PIL_INSTALLED:
             self.log(f"📉 بهینه‌سازی: ✅{stats['opt_done']} | ⏭️{stats['opt_skip']} | ❌{stats['opt_err']} | 💾{stats['opt_saved']/1024/1024:.1f}MB آزاد شد")
         
         total_ok = stats['md'] + stats['ad'] + stats['afd']
         total_err = stats['me'] + stats['ae'] + stats['afe']
         self.log(f"\n📊 مجموع: ✅{total_ok} | ❌{total_err}")
         msg = f"عملیات تمام شد.\n✅ جدید: {total_ok}\n❌ خطا: {total_err}"
-        if self.clean_orphans.get(): msg += f"\n🧹 حذف شده: {stats['deleted']}"
-        if self.optimize_posters.get() and PIL_INSTALLED:
+        if opts['clean_orphans']: msg += f"\n🧹 حذف شده: {stats['deleted']}"
+        if opts['optimize_posters'] and PIL_INSTALLED:
             msg += f"\n📉 بهینه شده: {stats['opt_done']} (آزاد شده: {stats['opt_saved']/1024/1024:.1f}MB)"
         # 🔧 Fix (Thread-Safety Bug): messagebox هم یک پنجره‌ی Tkinter می‌سازد و باید
         # از Main Thread فراخوانی شود، نه از داخل Thread پس‌زمینه‌ی دانلود.

@@ -1,4 +1,4 @@
-// APP_VERSION = 1.9.9 //
+// APP_VERSION = 4.17.3 //
 
 // ===============================
 // 🆕 Shared Card-Building Helpers (Phase 2 — یکپارچه‌سازی منطق تکراری)
@@ -69,6 +69,10 @@ function buildImdbBadgeHtml(item, opts = {}) {
     const link = escapeHtml(sanitizeUrl(item.imdbLink));
     const ratingText = escapeHtml(String(item.imdbRating));
     const styleAttr = fontSize ? ` style="font-size:${fontSize};"` : '';
+    // 🔧 v4.17.3 (باگ ۱۵): اگر imdbLink خالی/N/A باشد (مثلاً آیتم TMDB بدون external_ids.imdb_id)،
+    // به‌جای <a href=""> (کلیک → تب خالی/آدرس خود برنامه) یک <span> بدون لینک برمی‌گردانیم —
+    // نشان دیده می‌شود ولی کلیک‌پذیر نیست (همان کلاس، همان ظاهر).
+    if (!link) return `<span class="imdb-badge-link"${styleAttr}><i class="fab fa-imdb"></i> ${ratingText}</span>`;
     return `<a href="${link}" target="_blank" rel="noopener noreferrer" class="imdb-badge-link"${styleAttr}><i class="fab fa-imdb"></i> ${ratingText}</a>`;
 }
 
@@ -253,11 +257,11 @@ function updateFilterStatusBox(boxId, toolbarSelector, searchTerm, includeTypeFi
         if (searchTerm) msg += `جستجو "${escapeHtml(searchTerm)}" `;
         if (currentGenreFilter) msg += `| ژانر: ${escapeHtml(genreMap[currentGenreFilter] || currentGenreFilter)} `;
         if (currentCountryFilter) msg += `| کشور: ${escapeHtml(currentCountryFilter)} `;
-        if (currentYearFilter) msg += `| سال: ${escapeHtml(String(currentYearFilter))} `; // 🆕 v4.6.1
+        if (currentYearFilter) msg += `| سال: ${escapeHtml(fmtNum(currentYearFilter, { useGrouping: false }))} `; // 🆕 v4.6.1 — 🔧 v4.17.3: ارقام از fmtNum (بدون جداکنندهٔ هزارگان برای سال)
         if (uiRatingFilter !== 'all') {
             // 🔧 Fix#12: شرط صحیح 'unrated' است نه '0' — قبلاً پیام "بدون امتیاز" هرگز نشان داده نمی‌شد
             if (uiRatingFilter === 'unrated') msg += `| بدون امتیاز `;
-            else msg += `| امتیاز: ${escapeHtml(String(uiRatingFilter))} `;
+            else msg += `| امتیاز: ${escapeHtml(fmtNum(uiRatingFilter))} `; // 🔧 v4.17.3: ارقام از fmtNum
         }
         if (hasTypeFilter) msg += `| نوع: ${watchlistTypeFilter === 'movie' ? 'فقط فیلم' : 'فقط سریال'} `;
         filterStatusBox.innerHTML = `<span><i class="fas fa-filter"></i> ${msg}</span><button type="button" class="filter-status-btn" data-action="clear-filters"><i class="fas fa-times"></i> حذف</button>`;
@@ -373,7 +377,7 @@ function _updateWatchedResultsBanner(isActive, totalCount, searchTerm, focusItem
     } else if (totalCount === 0) {
         banner.innerHTML = `<span class="no-results"><i class="fas fa-search"></i> هیچ نتیجه‌ای برای «${escapeHtml(searchTerm)}» توی آرشیو دیده‌شده‌ها پیدا نشد.</span>`;
     } else {
-        banner.innerHTML = `<span><i class="fas fa-search"></i> ${totalCount} نتیجه برای «${escapeHtml(searchTerm)}»</span>`;
+        banner.innerHTML = `<span><i class="fas fa-search"></i> ${fmtNum(totalCount)} نتیجه برای «${escapeHtml(searchTerm)}»</span>`;
     }
 }
 
@@ -506,7 +510,7 @@ function _updateWatchlistResultsBanner(isActive, totalCount, searchTerm, focusIt
     } else if (totalCount === 0) {
         banner.innerHTML = `<span class="no-results"><i class="fas fa-search"></i> هیچ نتیجه‌ای برای «${escapeHtml(searchTerm)}» توی فهرست تماشا پیدا نشد.</span>`;
     } else {
-        banner.innerHTML = `<span><i class="fas fa-search"></i> ${totalCount} نتیجه برای «${escapeHtml(searchTerm)}»</span>`;
+        banner.innerHTML = `<span><i class="fas fa-search"></i> ${fmtNum(totalCount)} نتیجه برای «${escapeHtml(searchTerm)}»</span>`;
     }
 }
 
@@ -895,7 +899,7 @@ function _sdBarRow(label, count, max, opts = {}) {
     return `<div class="sd-row${f ? ' sd-clickable' : ''}"${link}>
         <span class="sd-row-label${narrow}" title="${escapeHtml(String(label))}">${escapeHtml(String(label))}</span>
         <div class="sd-track"><div class="sd-fill" style="width:${pct}%; background:${color};"></div></div>
-        <span class="sd-row-count">${count}${suffix}</span>
+        <span class="sd-row-count">${fmtNum(count)}${suffix}</span>
     </div>`;
 }
 
@@ -3068,7 +3072,7 @@ function renderWatchlistBests(watchlistItems) {
     }
 
     container.style.display = 'block';
-    document.getElementById('watchlistBestsHeaderText').textContent = `برترین‌های لیست تماشا (امتیاز بالای ${threshold})`;
+    document.getElementById('watchlistBestsHeaderText').textContent = `برترین‌های لیست تماشا (امتیاز بالای ${fmtNum(threshold)})`;
     
     list.innerHTML = '';
 
@@ -3153,7 +3157,7 @@ function renderWatchQueue() {
     }
 
     container.style.display = 'block';
-    headerText.textContent = ` صف تماشا (${itemsInOrder.length})`;
+    headerText.textContent = ` صف تماشا (${fmtNum(itemsInOrder.length)})`;
     list.innerHTML = '';
 
     itemsInOrder.forEach((item, index) => {
@@ -3791,7 +3795,7 @@ function renderActorsTab() {
         return 0;
     });
 
-    if (filterCount) filterCount.textContent = `${filtered.length} بازیگر`;
+    if (filterCount) filterCount.textContent = `${fmtNum(filtered.length)} بازیگر`;
 
     // 🆕 v4.3.0: همون بنر نتیجه‌ی دیده‌شده‌ها/فهرست‌تماشا (بندهای ۴۰-۴۱ منشور) — این‌جا
     // چون بازیگران از قبل مستقیم (بدون windowing) رندر می‌شن، فقط پیام‌رسانیِ یکدست
@@ -3804,7 +3808,7 @@ function renderActorsTab() {
             actorsBanner.style.display = 'flex';
             actorsBanner.innerHTML = filtered.length === 0
                 ? `<span class="no-results"><i class="fas fa-search"></i> هیچ بازیگری برای «${escapeHtml(document.getElementById('actorFilterInput')?.value || '')}» پیدا نشد.</span>`
-                : `<span><i class="fas fa-search"></i> ${filtered.length} نتیجه برای «${escapeHtml(document.getElementById('actorFilterInput')?.value || '')}»</span>`;
+                : `<span><i class="fas fa-search"></i> ${fmtNum(filtered.length)} نتیجه برای «${escapeHtml(document.getElementById('actorFilterInput')?.value || '')}»</span>`;
         }
     }
 
@@ -3821,7 +3825,7 @@ function renderActorsTab() {
             return;
         }
         row.style.display = 'block';
-        if (countEl) countEl.textContent = actors.length;
+        if (countEl) countEl.textContent = fmtNum(actors.length);
         grid.innerHTML = '';
         const frag = document.createDocumentFragment();
         actors.forEach(actor => frag.appendChild(renderActorCard(actor)));

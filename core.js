@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.17.2';
+const APP_VERSION = '4.17.3';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -93,10 +93,11 @@ function fmtDate(value, opts) {
     try { return new Intl.DateTimeFormat(_dateLocale(), opts).format(d); }
     catch (e) { return d.toLocaleDateString('fa-IR', opts); }
 }
-function fmtNum(n) {
+// opts: { useGrouping: false } ← برای مقادیری که جداکنندهٔ هزارگان نمی‌خواهند (مثل سال در جعبهٔ فیلتر — v4.17.3)
+function fmtNum(n, opts = {}) {
     const v = Number(n);
     if (!isFinite(v)) return String(n);
-    return v.toLocaleString(appSettings.digitStyle === 'en' ? 'en-US' : 'fa-IR');
+    return v.toLocaleString(appSettings.digitStyle === 'en' ? 'en-US' : 'fa-IR', opts.useGrouping === false ? { useGrouping: false } : undefined);
 }
 
 // ============================================================
