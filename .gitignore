@@ -1,0 +1,11 @@
+# پوسترهای محلی — توسط poster_app.py ساخته می‌شوند، در مخزن نگه‌داری نمی‌شوند
+data/posters/
+data/actor-posters/
+
+# فایل‌های سیستمی
+.DS_Store
+Thumbs.db
+
+# پایتون
+__pycache__/
+*.pyc

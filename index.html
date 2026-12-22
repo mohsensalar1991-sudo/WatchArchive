@@ -1,0 +1,1312 @@
+<!DOCTYPE html> <!-- APP_VERSION = 1.9.6 -->
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>آرشیو جامع فیلم و سریال شخصی</title>
+    <!-- Favicon -->
+	<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ccircle%20cx%3D%2224%22%20cy%3D%2220%22%20r%3D%2210%22%20fill%3D%22%232d3436%22%20stroke%3D%22%236c5ce7%22%20stroke-width%3D%223%22/%3E%0A%20%20%3Ccircle%20cx%3D%2240%22%20cy%3D%2220%22%20r%3D%2210%22%20fill%3D%22%232d3436%22%20stroke%3D%22%236c5ce7%22%20stroke-width%3D%223%22/%3E%0A%20%20%3Crect%20x%3D%2218%22%20y%3D%2228%22%20width%3D%2228%22%20height%3D%2224%22%20rx%3D%224%22%20fill%3D%22%232d3436%22/%3E%0A%20%20%3Crect%20x%3D%2246%22%20y%3D%2234%22%20width%3D%228%22%20height%3D%2212%22%20fill%3D%22%236c5ce7%22/%3E%0A%20%20%3Cpath%20d%3D%22M54%2032%20L62%2028%20L62%2050%20L54%2046%20Z%22%20fill%3D%22%236c5ce7%22/%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2240%22%20r%3D%226%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.2%22/%3E%0A%3C/svg%3E" type="image/svg+xml">
+    
+    <!-- 🔴 تغییرات آفلاین: لود فایل‌ها از پوشه data -->
+    <link rel="stylesheet" href="data/css/fontawesome.css"> <!-- آیکون‌ها -->
+    <link rel="stylesheet" href="data/css/vazirmatn.css">   <!-- فونت فارسی -->
+    <link rel="stylesheet" href="style.css">        <!-- استایل اصلی -->
+    
+    <!-- ✅ Error Boundary Engine — باید قبل از هر اسکریپت دیگری لود شود -->
+    <script>
+    // ============================================================
+    // 🛡️ ARCHIVE ERROR BOUNDARY v1.0
+    // سیستم ثبت و مدیریت خطاهای سراسری
+    // این کد قبل از هر چیز دیگری اجرا می‌شود تا حتی خطاهای
+    // مرحله initialization هم ثبت شوند.
+    // ============================================================
+    (function() {
+        'use strict';
+
+        const EB_STORAGE_KEY = 'archiveErrorBoundaryLogs';
+        const EB_MAX_LOGS    = 200;
+
+        // ── ۱. توابع پایه ذخیره‌سازی ──────────────────────────────
+        function _loadLogs() {
+            try {
+                return JSON.parse(localStorage.getItem(EB_STORAGE_KEY) || '[]');
+            } catch(e) {
+                return [];
+            }
+        }
+
+        function _saveLogs(logs) {
+            try {
+                localStorage.setItem(EB_STORAGE_KEY, JSON.stringify(logs));
+            } catch(e) {
+                // localStorage پر است — قدیمی‌ترین را حذف و دوباره امتحان
+                try {
+                    const trimmed = logs.slice(-50);
+                    localStorage.setItem(EB_STORAGE_KEY, JSON.stringify(trimmed));
+                } catch(e2) { /* silent fail */ }
+            }
+        }
+
+        // ── ۲. تابع اصلی ثبت خطا ───────────────────────────────
+        function _record(entry) {
+            const logs = _loadLogs();
+
+            // ساخت رکورد کامل
+            const record = {
+                id       : Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                ts       : new Date().toISOString(),
+                kind     : entry.kind     || 'unknown',  // 'runtime' | 'promise' | 'network' | 'manual'
+                message  : String(entry.message || '').slice(0, 500),
+                stack    : String(entry.stack    || '').slice(0, 2000),
+                source   : String(entry.source   || '').slice(0, 300),
+                lineno   : entry.lineno   || 0,
+                colno    : entry.colno    || 0,
+                route    : window.location.hash || window.location.pathname,
+                tab      : ((document.querySelector('.tab-button.active') || {}).dataset || {}).tab || '',  // 🆕 v4.9.0: کاربر کدام تب بود
+                appVersion: (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '',
+                online   : navigator.onLine,
+                isNetwork: !!entry.isNetwork
+            };
+
+            // محدودیت ۲۰۰ رکورد — قدیمی‌ترین حذف می‌شود
+            logs.push(record);
+            if (logs.length > EB_MAX_LOGS) logs.splice(0, logs.length - EB_MAX_LOGS);
+            _saveLogs(logs);
+
+            // آپدیت badge بعد از ثبت
+            _updateBadge(logs.filter(l => !l.isNetwork).length); // 🔧 v4.9.0: خطای شبکه در شمارنده نمی‌آید (بی‌صدا ثبت می‌شود)
+        }
+
+        // ── ۳. آپدیت badge در navbar ─────────────────────────────
+        function _updateBadge(count) {
+            const badge = document.getElementById('eb-badge');
+            if (!badge) return;
+            if (count > 0) {
+                badge.textContent = count > 99 ? '99+' : String(count);
+                badge.style.display = 'flex';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+
+        // ── ۴. تشخیص خطاهای شبکه/آفلاین ────────────────────────
+        function _isNetworkError(msg, src) {
+            if (!navigator.onLine) return true;
+            const msgLower = String(msg).toLowerCase();
+            return msgLower.includes('failed to fetch') ||
+                   msgLower.includes('networkerror')   ||
+                   msgLower.includes('load failed')    ||
+                   msgLower.includes('net::err')       ||
+                   (src && (src.includes('omdbapi') || src.includes('themoviedb')));
+        }
+
+        // 🆕 v4.9.0: فقط از روی متن پیام (نه navigator.onLine) — وگرنه در حالت آفلاین هر باگ کدی هم «شبکه» حساب می‌شد
+        // 🆕 v4.10.0: خطاهایی که با EB.capture ثبت شده‌اند (تا پل console.error دوباره ثبتشان نکند)
+        const _capturedErrors = new WeakSet();
+        function _isNetMsg(msg) {
+            return /NetworkError|Failed to fetch|Load failed|Network request failed|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION/i.test(String(msg || ''));
+        }
+
+        // 🆕 v4.10.0: پل console.error ← EB. هر خطایی که کدِ برنامه (یا کتابخانه‌ها) با console.error گزارش کند، حتی اگر EB.capture صدا نخورده باشد، ثبت می‌شود.
+        // (غیرهمزمان با setTimeout تا اگر همان Error با EB.capture ثبت شد، دوباره ثبت نشود؛ پیام تکراریِ کمتر از ۱ ثانیه هم نادیده گرفته می‌شود.)
+        const _origConsoleError = console.error;
+        let _inBridge = false, _lastBridge = { msg: '', t: 0 };
+        console.error = function (...args) {
+            _origConsoleError.apply(console, args);
+            if (_inBridge) return;
+            setTimeout(() => {
+                _inBridge = true;
+                try {
+                    const errArg = args.find(a => a instanceof Error);
+                    if (errArg && _capturedErrors.has(errArg)) return;
+                    const msg = args.map(a => {
+                        if (a instanceof Error) return a.message || String(a);
+                        if (typeof a === 'string') return a;
+                        try { return JSON.stringify(a); } catch (e) { return String(a); }
+                    }).join(' ').slice(0, 500);
+                    if (!msg.trim()) return;
+                    const now = Date.now();
+                    if (msg === _lastBridge.msg && now - _lastBridge.t < 1000) return;
+                    _lastBridge = { msg, t: now };
+                    _record({ kind: 'console', message: msg, stack: errArg ? (errArg.stack || '') : '', isNetwork: _isNetMsg(msg) });
+                } catch (e) { /* بی‌صدا */ } finally { _inBridge = false; }
+            }, 0);
+        };
+
+        // ── ۵. تشخیص خطاهای داخلی (نه extension/فونت) ──────────
+        function _isInternalError(source) {
+            if (!source) return false;
+            return source.includes('core.js') ||
+                   source.includes('ui.js')   ||
+                   source.includes(window.location.origin);
+        }
+
+        // ── ۶. window.onerror — خطاهای runtime ──────────────────
+        window.onerror = function(message, source, lineno, colno, error) {
+            if (!document.body) return false;
+
+            // فیلتر خطاهای مبهم "Script error." با lineno=0
+            // این‌ها توسط مرورگر برای خطاهای cross-origin یا parse-time ایجاد می‌شوند
+            // و هیچ اطلاعات قابل استفاده‌ای ندارند — ثبت آن‌ها فقط noise است
+            if (message === 'Script error.' && lineno === 0) {
+                console.warn('[EB] Suppressed opaque Script error (lineno=0, likely cross-origin or parse-time):', source);
+                return false;
+            }
+
+            const isNetwork  = _isNetworkError(message, source);
+            const isInternal = _isInternalError(source);
+
+            // خطاهای شبکه: بی‌صدا فقط ثبت می‌شوند
+            if (isNetwork) {
+                _record({ kind: 'network', message, source, lineno, colno,
+                          stack: error ? error.stack : '', isNetwork: true });
+                return false;
+            }
+
+            // خطاهای خارجی (extension/فونت): نادیده گرفته می‌شوند
+            if (!isInternal) {
+                console.warn('[EB] Ignored external error:', source);
+                return false;
+            }
+
+            // خطاهای داخلی: ثبت + toast
+            _record({
+                kind   : 'runtime',
+                message: message,
+                source : source,
+                lineno : lineno,
+                colno  : colno,
+                stack  : error ? (error.stack || '') : ''
+            });
+
+            console.error('[EB] Runtime Error:', { message, source, lineno, colno, error });
+
+            // نمایش toast فقط اگر showToast آماده باشد
+            if (typeof showToast === 'function') {
+                showToast('⚠️ یک خطای فنی رخ داد.\n(ثبت شد — برای گزارش روی 🛡️ کلیک کنید)', { type: 'error' });
+            }
+            return false;
+        };
+
+        // ── ۷. unhandledrejection — Promise های رد شده ───────────
+        window.addEventListener('unhandledrejection', function(event) {
+            const reason = event.reason;
+            const message = reason instanceof Error
+                ? reason.message
+                : String(reason || 'Unhandled Promise Rejection');
+            const stack = reason instanceof Error ? (reason.stack || '') : '';
+
+            const isNetwork = _isNetworkError(message, '');
+            if (isNetwork) {
+                _record({ kind: 'network', message, stack, isNetwork: true });
+                return;
+            }
+
+            _record({ kind: 'promise', message, stack });
+            console.error('[EB] Unhandled Rejection:', reason);
+
+            if (typeof showToast === 'function') {
+                showToast('⚠️ یک عملیات ناموفق بود.\n(ثبت شد — برای گزارش روی 🛡️ کلیک کنید)', { type: 'error' });
+            }
+        });
+
+        // ── ۸. ثبت دستی (برای استفاده در try/catch ها) ──────────
+        // استفاده: window.EB.capture(error, 'contextName')
+        window.EB = {
+            capture: function(error, context) {
+                if (error instanceof Error) _capturedErrors.add(error);
+                const message = (error instanceof Error ? error.message : String(error || ''));
+                const stack   = (error instanceof Error ? error.stack   : '') || '';
+                _record({
+                    kind   : 'manual',
+                    message: context ? `[${context}] ${message}` : message,
+                    stack  : stack,
+                    isNetwork: _isNetMsg(message) // 🔧 v4.9.0: قبلاً ثبت دستی هرگز طبقه‌بندی نمی‌شد (isNetwork همیشه false)
+                });
+            },
+
+            getLogs: function() {
+                return _loadLogs();
+            },
+
+            clearLogs: function() {
+                localStorage.removeItem(EB_STORAGE_KEY);
+                _updateBadge(0);
+            },
+
+            getCount: function() {
+                return _loadLogs().length;
+            },
+
+            // فراخوانی در DOMContentLoaded برای sync اولیه badge
+            init: function() {
+                // 🔧 v4.9.0: لاگ‌های قدیمیِ ثبت دستی (بدون طبقه‌بندی) یک‌بار برچسب «شبکه» می‌گیرند؛ شمارنده فقط خطاهای واقعی را می‌شمارد
+                const logs = _loadLogs(); let changed = false;
+                logs.forEach(l => { if (!l.isNetwork && _isNetMsg(l.message)) { l.isNetwork = true; changed = true; } });
+                if (changed) _saveLogs(logs);
+                const count = logs.filter(l => !l.isNetwork).length;
+                _updateBadge(count);
+            }
+        };
+
+        console.log('[EB] Error Boundary initialized. Existing logs:', _loadLogs().length);
+    })();
+    </script>
+
+    <script src="data/libs/dexie.js"></script>              <!-- دیتابیس -->
+</head>
+<body>
+
+    <div id="backupReminder" class="backup-alert" style="display:none;" role="status">
+        <span class="backup-alert-icon"><i class="fas fa-shield-alt"></i></span>
+        <span class="backup-alert-text" id="backupReminderText">یادآوری: وقت گرفتن بک‌آپ است.</span>
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" onclick="exportData()"><i class="fas fa-download"></i> دانلود بک‌آپ الان</button>
+        <button type="button" class="backup-alert-link" data-action="open-setting" data-setting="settingBackupDays" title="تغییر فاصله‌ی یادآوری"><i class="fas fa-cog"></i> تنظیم یادآوری</button>
+        <button type="button" class="backup-alert-close" onclick="dismissBackupAlert()" aria-label="بستن"><i class="fas fa-times"></i></button>
+    </div>
+
+    <nav class="navbar">
+		<div class="brand"><i class="fas fa-video"></i> آرشیو شخصی <span class="app-version-badge" id="headerVersion">v...</span></div>
+        <div class="global-search-wrapper">
+            <input type="search" id="masterSearchInput" name="site_search_query_unique_id" autocomplete="new-password" spellcheck="false" placeholder="بررسی کن: آیا این فیلم را قبلاً دیده‌ام؟..." oninput="handleMasterSearch(this.value)">
+            <i class="fas fa-times clear-search-btn" id="clearSearchBtn" onclick="clearGlobalSearch()"></i>
+			<i class="fas fa-search search-icon"></i>
+            <div id="quickSearchResults" class="quick-results-dropdown"></div>
+        </div>
+
+        <div class="actions">
+            <button type="button" onclick="openRandomPicker()" class="act act--accent" title="چی ببینم؟ (انتخاب شانسی)" aria-label="چی ببینم؟ (انتخاب شانسی)"><i class="fas fa-dice"></i></button>
+            <div class="divider"></div>
+            <!-- 🛡️ دکمه Error Boundary — badge قرمز اگر خطا وجود داشته باشد -->
+            <button type="button" id="eb-nav-btn" class="act eb-nav-btn" onclick="openErrorBoundaryPanel()" title="گزارش و خطاهای سیستم" aria-label="گزارش و خطاهای سیستم">
+                <i class="fas fa-shield-alt"></i>
+                <span id="eb-badge" class="eb-badge" style="display:none;">0</span>
+            </button>
+            <div class="divider"></div>
+            <button type="button" onclick="clearAllData()" class="act act--danger act--accent" title="پاک کردن کل دیتابیس" aria-label="پاک کردن کل دیتابیس"><i class="fas fa-bomb"></i></button>
+            <button type="button" onclick="exportData()" class="act" title="دانلود فایل پشتیبان" aria-label="دانلود فایل پشتیبان"><i class="fas fa-download"></i></button>
+            <button type="button" onclick="document.getElementById('importFile').click()" class="act" title="بازگردانی فایل پشتیبان" aria-label="بازگردانی فایل پشتیبان"><i class="fas fa-upload"></i></button>
+            <input type="file" id="importFile" hidden onchange="importData(this)">
+        </div>
+    </nav>
+
+
+    <div class="container">
+        <div class="tabs-container">
+            <button class="tab-button active" data-tab="watched" id="tabBtn-watched"><i class="fas fa-check-circle"></i> آرشیو تماشا شده</button>
+            <button class="tab-button" data-tab="watchlist" id="tabBtn-watchlist"><i class="fas fa-list-alt"></i> لیست تماشا</button>
+            <button class="tab-button" data-tab="collections" id="tabBtn-collections"><i class="fas fa-layer-group"></i> کالکشن‌ها</button>
+            <button class="tab-button" data-tab="actors" id="tabBtn-actors"><i class="fas fa-star"></i> ستاره‌های مورد علاقه</button>			
+            <button class="tab-button" data-tab="stats" id="tabBtn-stats"><i class="fas fa-chart-bar"></i> آمار و گزارش</button>
+            <button class="tab-button" data-tab="settings" id="tabBtn-settings"><i class="fas fa-cog"></i> تنظیمات</button>
+			<button class="tab-button" data-tab="trash">    <i class="fas fa-trash"></i> سطل آشغال</button>
+        </div>
+
+
+<!-- TAB: ACTORS (ستاره‌های مورد علاقه) -->
+<div class="tab-content" id="actors">
+    <div class="actors-tab-header">
+        <div class="actors-header-top">
+            <h2><i class="fas fa-star" style="color:var(--watchlist-color);"></i> ستاره‌های مورد علاقه</h2>
+            <span class="actors-subtitle">بازیگران را اضافه کنید و فیلموگرافی آن‌ها را در آرشیوتان ببینید</span>
+        </div>
+        <div class="actors-add-form">
+            <div class="actors-input-wrapper">
+                <input type="text" id="actorSearchInput" 
+                    placeholder="نام بازیگر (انگلیسی) یا لینک صفحه IMDB بازیگر..."
+                    autocomplete="off" spellcheck="false"
+                    onkeydown="if(event.key==='Enter') searchAndAddActor()">
+                <i class="fas fa-user-plus actor-input-icon"></i>
+            </div>
+            <button onclick="searchAndAddActor()" class="btn-submit actor-add-btn">
+                <i class="fas fa-search"></i> جستجو و افزودن
+            </button>
+        </div>
+        <div id="actorSearchResults" class="actor-search-dropdown" style="display:none;"></div>
+        <!-- نوار فیلتر بازیگران -->
+        <div class="actors-filter-bar" id="actorsFilterBar" style="display:none;">
+            <div class="actors-filter-search-wrap">
+                <i class="fas fa-search" style="color:var(--text-muted); font-size:0.85rem;"></i>
+                <input type="text" id="actorFilterInput" placeholder="جستجوی نام بازیگر..." oninput="applyActorFilters()" autocomplete="off">
+            </div>
+
+            <div class="actors-filter-tools">
+                <div class="actors-sort-wrap">
+                    <label for="actorSortSelect" class="actors-sort-label"><i class="fas fa-sort-amount-down"></i> ترتیب:</label>
+                    <select id="actorSortSelect" onchange="applyActorSort()" class="actors-sort-select">
+                        <option value="alpha_asc">حروف الفبا (A-Z)</option>
+                        <option value="date_added_desc">ترتیب اضافه شدن (جدیدترین)</option>
+                        <option value="total_filmography_desc">بیشترین کل فیلموگرافی</option>
+                        <option value="local_watched_desc">بیشترین تماشاشده در آرشیو</option>
+                        <option value="local_watchlist_desc">بیشترین لیست تماشا در آرشیو</option>
+                    </select>
+                </div>
+                <span id="actorFilterCount" class="actors-filter-count"></span>
+            </div>
+        </div>
+    </div>
+    <!-- 🆕 v4.3.0: بنر نتیجه، هم‌شکل با دیده‌شده‌ها/فهرست‌تماشا -->
+    <div id="actorsResultsBanner" class="search-results-banner" style="display:none;"></div>
+    <!-- چیدمان دو ستونه: زن (راست) | مرد (چپ) -->
+    <!-- 🆕 v4.4.0: از همون الگوی .column/.col-header صفحه‌ی دیده‌شده‌ها استفاده می‌کنه (پس‌زمینه‌ی
+         یکسره + هدر با رنگ روشن‌تر) — به درخواست محسن، برای یکدست‌شدن ظاهر بین صفحات.
+         کارت خودِ بازیگر (داخل actorsFemaleGrid/actorsMaleGrid) دست‌نخورده مونده. -->
+    <div class="actors-split-view">
+        <!-- ستون سمت راست: بازیگران زن -->
+        <div class="actors-split-col">
+            <div id="actorsFemaleRow" class="column actors-female-col" style="display:none;">
+                <div class="col-header">
+                    <h2><i class="fas fa-venus"></i> بازیگران زن</h2>
+                    <span id="actorsFemaleCount" class="badge">0</span>
+                </div>
+                <div id="actorsFemaleGrid" class="scroll-list actors-grid-1col"></div>
+            </div>
+        </div>
+        <!-- ستون سمت چپ: بازیگران مرد -->
+        <div class="actors-split-col">
+            <div id="actorsMaleRow" class="column actors-male-col" style="display:none;">
+                <div class="col-header">
+                    <h2><i class="fas fa-mars"></i> بازیگران مرد</h2>
+                    <span id="actorsMaleCount" class="badge">0</span>
+                </div>
+                <div id="actorsMaleGrid" class="scroll-list actors-grid-1col"></div>
+            </div>
+        </div>
+    </div>
+    <!-- بازیگران بدون جنسیت مشخص — در پس‌زمینه gender‌شان دریافت می‌شود -->
+    <!-- این div مخفی است و فقط برای نگهداری reference باقی می‌ماند -->
+    <!-- حالت خالی -->
+    <div id="actorsEmptyState" class="actors-empty">
+        <i class="fas fa-star fa-3x" style="opacity:0.2; margin-bottom:15px; color:var(--watchlist-color);"></i>
+        <br>هنوز بازیگری اضافه نکرده‌اید.
+        <br><span style="font-size:0.85rem; margin-top:10px; display:block;">نام بازیگر مورد علاقه‌تان را در بالا جستجو کنید.</span>
+    </div>
+</div>
+
+<!-- TAB: TRASH -->
+<div class="tab-content" id="trash">
+    <div class="tr-head">
+        <span class="tr-head-icon"><i class="fas fa-trash-alt"></i></span>
+        <div class="tr-head-text">
+            <h2>سطل آشغال</h2>
+            <p id="trashRetentionNote">—</p>
+        </div>
+        <button type="button" class="sd-gear" data-action="open-setting" data-setting="settingTrashDays" title="تغییر مهلت حذف خودکار در تنظیمات"><i class="fas fa-cog"></i> مهلت حذف خودکار</button>
+        <span class="tr-count" id="trashCount">۰ آیتم</span>
+    </div>
+    <div id="trashList" class="tr-grid"></div>
+</div>
+
+        <!-- TAB 1: WATCHED -->
+        <div class="tab-content active" id="watched">
+            <section class="input-section add-card">
+                <form id="entryForm" autocomplete="off">
+                    <div class="add-head">
+                        <span class="add-icon"><i class="fas fa-plus"></i></span>
+                        <div class="add-head-text">
+                            <div class="add-title">افزودن اثر جدید</div>
+                        </div>
+                        <div class="add-switches">
+                            <div class="add-switch">
+                                <span class="add-switch-label">نوع اثر</span>
+                                <div class="type-selector">
+                                    <input type="radio" name="type" id="typeMovie" value="movie" checked>
+                                    <label for="typeMovie" class="radio-label"><i class="fas fa-film"></i> فیلم</label>
+                                    <input type="radio" name="type" id="typeSeries" value="series">
+                                    <label for="typeSeries" class="radio-label"><i class="fas fa-tv"></i> سریال</label>
+                                </div>
+                            </div>
+                            <div class="add-switch">
+                                <span class="add-switch-label">افزودن به</span>
+                                <div class="status-selector">
+                                    <input type="radio" name="status" id="statusWatched" value="watched" checked>
+                                    <label for="statusWatched" class="radio-label status-watched"><i class="fas fa-eye"></i> تماشا شده</label>
+                                    <input type="radio" name="status" id="statusWatchlist" value="watchlist">
+                                    <label for="statusWatchlist" class="radio-label status-watchlist"><i class="fas fa-bookmark"></i> لیست تماشا</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="add-body">
+                        <div class="add-row inputs-container">
+                            <div class="fld add-title-field">
+                                <label class="fld-label" for="title"><i class="fas fa-film"></i> عنوان اثر</label>
+                                <div class="fld-group">
+                                    <input type="text" id="title" placeholder="انگلیسی یا کد TT…" required oninput="handleTitleLiveCheck(this.value)">
+                                    <button type="button" id="fetchBtn" class="act act--accent act--field" title="تکمیل خودکار اطلاعات از اینترنت (با عنوان یا کد IMDb)" aria-label="تکمیل خودکار اطلاعات از اینترنت"><i class="fas fa-magic"></i></button>
+                                </div>
+                                <div id="titleSuggestions" class="suggestions-dropdown"></div>
+                            </div>
+                            <div class="fld add-narrow">
+                                <label class="fld-label" for="year"><i class="fas fa-calendar-alt"></i> سال</label>
+                                <input type="number" id="year" placeholder="مثلاً 2019" min="1880" max="2050" required oninput="handleTitleLiveCheck(document.getElementById('title').value)">
+                            </div>
+                            <div class="fld add-narrow" id="ratingField">
+                                <label class="fld-label" for="rating"><i class="fas fa-star fld-ico-star"></i> امتیاز من</label>
+                                <input type="number" id="rating" placeholder="۰ تا ۱۰" min="0" max="10" step="0.1">
+                            </div>
+                            <div class="fld add-narrow" id="watchedToField" style="display:none;">
+                                <label class="fld-label" for="watched_to"><i class="fas fa-tv"></i> فصل دیده‌شده</label>
+                                <input type="text" id="watched_to" placeholder="مثلاً S2">
+                            </div>
+                            <button type="submit" class="ui-btn ui-btn--primary add-submit"><i class="fas fa-plus"></i> ثبت</button>
+                        </div>
+
+                        <div class="fld">
+                            <label class="fld-label" for="imdbLink"><i class="fab fa-imdb"></i> لینک IMDb یا کد TT <span class="fld-hint">(اختیاری؛ دقیق‌ترین راه برای پیدا کردن اثر)</span></label>
+                            <input type="url" id="imdbLink" placeholder="مثال: tt1234567">
+                            <input type="hidden" id="imdbRatingHidden">
+                    <input type="hidden" id="runtimeHidden">
+                    <input type="hidden" id="directorHidden">
+                    <input type="hidden" id="actorsHidden">
+                    <input type="hidden" id="posterHidden">
+                    <input type="hidden" id="imdbIdHidden">
+                    <input type="hidden" id="totalEpisodesHidden">
+                    <input type="hidden" id="totalSeasonsHidden">
+                    <input type="hidden" id="countryHidden">
+                        </div>
+
+                        <div class="fld">
+                            <label class="fld-label"><i class="fas fa-tags"></i> ژانرها <span class="fld-hint">(اولویت ۱ تا ۵)</span></label>
+                            <div class="genre-selector-container"><div id="genreCheckboxes" class="genre-checkbox-grid"></div></div>
+                        </div>
+
+                        <div class="fld fld--note" id="noteInputContainer">
+                            <label class="fld-label" for="notes"><i class="fas fa-pen-alt"></i> یادداشت شخصی</label>
+                            <input type="text" id="notes" placeholder="نظر کوتاه خودت… (با پیشنهاد هوشمند از یادداشت‌های قبلی)" oninput="handleNoteSuggestions(event)" onfocus="handleNoteSuggestions(event)" autocomplete="off">
+                            <div id="noteSuggestions" class="suggestions-dropdown"></div>
+                        </div>
+                    </div>
+                </form>
+            </section>
+
+            <div class="library-toolbar">
+                <!-- ۱. ترتیب (راست‌ترین) -->
+                <div class="filter-group">
+                    <label><i class="fas fa-sort-amount-down"></i> ترتیب:</label>
+                    <select id="sortSelect" onchange="changeSort(this.value)">
+                        <option value="date_desc">تازه ترین‌های افزوده شده</option>
+                        <option value="date_asc">قدیمی‌ترین‌های افزوده شده</option>
+                        <option value="last_updated">آخرین تغییرات</option>
+                        
+                        <option disabled>--- امتیاز ---</option>
+						<option value="imdb_desc">بیشترین امتیاز IMDb</option>
+						<option value="imdb_asc">کمترین امتیاز IMDb</option>
+                        <option value="rating_desc">بیشترین امتیاز من</option>
+                        <option value="rating_asc">کمترین امتیاز من</option>
+
+                        
+                        <option disabled>--- زمان و سال ---</option>
+                        <option value="year_desc">جدیدترین سال ساخت</option>
+                        <option value="year_asc">قدیمی‌ترین سال ساخت</option>
+                        <option value="runtime_asc">کوتاه‌ترین (زمان)</option>
+                        <option value="runtime_desc">طولانی‌ترین (زمان)</option>
+                        
+                        <option disabled>--- حروف الفبا ---</option>
+                        <option value="title">الفبا (صعودی)</option>
+                        <option value="title_desc">الفبا (نزولی)</option>
+                    </select>
+                </div>
+
+                <!-- ۲. ژانر -->
+                <div class="filter-group">
+                    <label><i class="fas fa-tags"></i> ژانر:</label>
+                    <select id="genreFilterSelect" onchange="filterByGenre(this.value)">
+                        <option value="">همه ژانرها</option>
+                        <!-- توسط JS پر می‌شود -->
+                    </select>
+                </div>
+
+                <!-- ۳. کشور (جدید) -->
+                <div class="filter-group">
+                    <label><i class="fas fa-globe-americas"></i> کشور:</label>
+                    <select id="countryFilterSelect" onchange="filterByCountryUI(this.value)">
+                        <option value="">همه کشورها</option>
+                        <!-- توسط JS پر می‌شود -->
+                    </select>
+                </div>
+
+                <!-- ۴. امتیاز من (اصلاح شده ۱ تا ۱۰) -->
+                <div class="filter-group">
+                    <label><i class="fas fa-star"></i> امتیاز من:</label>
+                    <select id="ratingFilterSelect" onchange="filterByRatingUI(this.value)">
+                        <option value="all">همه امتیازها</option>
+                        <option value="10">۱۰ (شاهکار)</option>
+                        <option value="9">۹ (عالی)</option>
+                        <option value="8">۸ (خیلی خوب)</option>
+                        <option value="7">۷ (خوب)</option>
+                        <option value="6">۶ (متوسط)</option>
+                        <option value="5">۵ (معمولی)</option>
+                        <option value="4">۴ (ضعیف)</option>
+                        <option value="3">۳ (بد)</option>
+                        <option value="2">۲ (فاجعه)</option>
+						<option value="1">۱ (توهین‌آمیز)</option>
+						<option value="unrated">بدون امتیاز</option>
+
+                    </select>
+                </div>
+            </div>
+
+            <!-- 🆕 v4.1.0: بنر نتیجه‌ی جستجو — فقط وقتی جستجوی متنی یا نمایش متمرکز
+                 فعاله دیده می‌شه؛ در حالت مرور عادی مخفیه. -->
+            <div id="watchedResultsBanner" class="search-results-banner" style="display:none;"></div>
+
+            <main class="lists-container">
+                <div class="column movie-col">
+                    <div class="col-header">
+                        <h2><i class="fas fa-film"></i> فیلم‌ها</h2>
+                        <span id="movieCount" class="badge">0</span>
+                    </div>
+                    <div id="movieList" class="scroll-list" data-empty="فیلمی برای نمایش نیست."></div>
+                </div>
+                <div class="column series-col">
+                    <div class="col-header">
+                        <h2><i class="fas fa-tv"></i> سریال‌ها</h2>
+                        <span id="seriesCount" class="badge">0</span>
+                    </div>
+                    <div id="seriesList" class="scroll-list" data-empty="سریالی برای نمایش نیست."></div>
+                </div>
+            </main>
+        </div>
+        
+        <!-- TAB 2: WATCHLIST (Corrected) -->
+        <div class="tab-content" id="watchlist">
+            
+            <!-- 🆕 v4.4.0: صف تماشا — لیست دستی و کوچیک، مستقل از «برترین‌ها»ی خودکار زیرش.
+                 آیتم‌هاش از لیست اصلی حذف نمی‌شن، فقط اینجا هم یه بار دیگه نشون داده می‌شن. -->
+            <div id="watchQueueContainer" class="radar radar--queue" style="display:none;">
+                <div class="radar-head"><span class="radar-icon"><i class="fas fa-bookmark"></i></span><span class="radar-title" id="watchQueueHeaderText">صف تماشا</span></div>
+                <div id="watchQueueList" class="new-season-grid"></div>
+            </div>
+
+            <!-- بخش برترین‌های لیست تماشا (NEW) -->
+            <div id="watchlistBestsContainer" class="radar radar--best" style="display:none;">
+                <div class="radar-head"><span class="radar-icon"><i class="fas fa-crown"></i></span><span class="radar-title" id="watchlistBestsHeaderText">برترین‌های لیست تماشا (امتیاز بالای ۸)</span></div>
+                <div id="watchlistBestsList" class="new-season-grid"></div>
+            </div>
+
+            <!-- بخش رادار سریال -->
+            <div id="newSeasonAlertContainer" class="radar radar--new" style="display:none;">
+                <div class="radar-head"><span class="radar-icon"><i class="fas fa-satellite-dish fa-spin"></i></span><span class="radar-title">فصل جدید سریال رسید! تماشا را ادامه دهید 🔥</span></div>
+                <div id="newSeasonList" class="new-season-grid"></div>
+            </div>
+
+            <!-- 🔧 v4.4.2: به‌جای دو باکس جدا با فاصله، الان یک پنل واحده (همون .library-toolbar
+                 با یه override کوچیک به ستونی) — ردیف دراپ‌داون‌ها و ردیف پیل‌های نوع زیرِ یک
+                 پس‌زمینه‌ی مشترک، فقط با یه خط کم‌رنگ از هم جدا می‌شن. -->
+            <div class="library-toolbar library-toolbar--stack">
+                <div class="lt-row">
+                    <div class="filter-group">
+                        <label><i class="fas fa-sort-amount-down"></i> ترتیب:</label>
+                        <select id="watchlistSortSelect" onchange="changeSort(this.value)">
+                            <option value="date_desc">تازه ترین‌های افزوده شده</option>
+                            <option value="date_asc">قدیمی‌ترین‌های افزوده شده</option>
+                            <option value="last_updated">آخرین تغییرات</option>
+                            <option disabled>--- امتیاز ---</option>
+                            <option value="imdb_desc">بیشترین امتیاز IMDb</option>
+                            <option value="imdb_asc">کمترین امتیاز IMDb</option>
+                            <option value="rating_desc">بیشترین امتیاز من</option>
+                            <option value="rating_asc">کمترین امتیاز من</option>
+                            <option disabled>--- زمان و سال ---</option>
+                            <option value="year_desc">جدیدترین سال ساخت</option>
+                            <option value="year_asc">قدیمی‌ترین سال ساخت</option>
+                            <option value="runtime_asc">کوتاه‌ترین (زمان)</option>
+                            <option value="runtime_desc">طولانی‌ترین (زمان)</option>
+                            <option disabled>--- حروف الفبا ---</option>
+                            <option value="title">الفبا (صعودی)</option>
+                            <option value="title_desc">الفبا (نزولی)</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label><i class="fas fa-tags"></i> ژانر:</label>
+                        <select id="watchlistGenreFilterSelect" onchange="filterByGenre(this.value)">
+                            <option value="">همه ژانرها</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label><i class="fas fa-globe-americas"></i> کشور:</label>
+                        <select id="watchlistCountryFilterSelect" onchange="filterByCountryUI(this.value)">
+                            <option value="">همه کشورها</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label><i class="fas fa-star"></i> امتیاز من:</label>
+                        <select id="watchlistRatingFilterSelect" onchange="filterByRatingUI(this.value)">
+                            <option value="all">همه امتیازها</option>
+                            <option value="10">۱۰ (شاهکار)</option>
+                            <option value="9">۹ (عالی)</option>
+                            <option value="8">۸ (خیلی خوب)</option>
+                            <option value="7">۷ (خوب)</option>
+                            <option value="6">۶ (متوسط)</option>
+                            <option value="5">۵ (معمولی)</option>
+                            <option value="4">۴ (ضعیف)</option>
+                            <option value="3">۳ (بد)</option>
+                            <option value="2">۲ (فاجعه)</option>
+                            <option value="1">۱ (توهین‌آمیز)</option>
+                            <option value="unrated">بدون امتیاز</option>
+                        </select>
+                    </div>
+                </div>
+                <!-- 🔧 v4.4.1: ردیف دوم — فیلتر نوع + جعبه‌ی «فیلتر فعال / حذف همه». عمداً با یه
+                     خط بالایی کم‌رنگ از ردیف دراپ‌داون‌ها جدا شده، نه یه باکس کاملاً مجزا. -->
+                <div id="watchlistFilterRow2" class="lt-row lt-row--split">
+                    <div class="watchlist-type-filter">
+                        <button class="filter-pill active" onclick="setWatchlistFilter('all', this)">همه</button>
+                        <button class="filter-pill" onclick="setWatchlistFilter('movie', this)"><i class="fas fa-film"></i> فقط فیلم</button>
+                        <button class="filter-pill" onclick="setWatchlistFilter('series', this)"><i class="fas fa-tv"></i> فقط سریال</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 🆕 v4.2.0: بنر نتیجه‌ی جستجو، هم‌شکل با همون بنرِ دیده‌شده‌ها -->
+            <div id="watchlistResultsBanner" class="search-results-banner" style="display:none;"></div>
+
+            <main class="lists-container watchlist-layout">
+                <!-- ستون سمت راست: تماشای دوباره -->
+                <div class="column rewatch-col">
+                     <div class="col-header col-header--rewatch">
+                        <h2><i class="fas fa-sync-alt ico-watchlist"></i> تماشای دوباره</h2>
+                        <span id="rewatchCount" class="badge rewatch-badge">0</span>
+                    </div>
+                    <div id="rewatchList" class="scroll-list" data-empty="هنوز چیزی برای تماشای دوباره نیست."></div>
+                </div>
+
+                <!-- ستون سمت چپ: دو تب (صف فصل جدید / صف عادی) -->
+                <div class="column watchlist-col">
+                       <div class="col-header tabbed-header">
+                        <!-- دکمه ۱ -->
+                        <button class="inner-tab-btn active" onclick="switchWatchlistTab('newSeasons', this)">
+                            <i class="fas fa-fire ico-danger"></i> فصل‌های جدید
+                            <span id="newSeasonQueueCount" class="badge badge--danger">0</span>
+                        </button>
+                        <!-- دکمه ۲ -->
+                        <button class="inner-tab-btn" onclick="switchWatchlistTab('regular', this)">
+                            <i class="fas fa-bookmark ico-movie"></i> 📋 لیست تماشا
+                            <span id="unwatchedCount" class="badge unwatched-badge">0</span>
+                        </button>
+                    </div>
+
+                    
+                    <div id="newSeasonQueueList" class="scroll-list" data-empty="فصل جدیدی در انتظار نیست." style="display:block;"></div>
+                    <div id="unwatchedList" class="scroll-list" data-empty="لیست تماشا خالی است." style="display:none;"></div>
+                </div>
+            </main>
+        </div>
+
+        <!-- TAB 3: COLLECTIONS -->
+        <div class="tab-content" id="collections">
+            <div class="input-section">
+                <div class="form-row" style="justify-content: space-between;">
+                    <h3><i class="fas fa-layer-group"></i> مدیریت کالکشن‌ها</h3>
+                    <button type="button" class="ui-btn ui-btn--primary" onclick="createNewCollection()"><i class="fas fa-plus"></i> ساخت لیست جدید</button>
+                </div>
+            </div>
+            <div class="collections-layout">
+                <div class="collections-sidebar">
+                    <!-- 🆕 v4.4.2: جستجوی خود کالکشن‌ها — به درخواست محسن، تا وقتی تعداد لیست‌ها
+                         زیاد شد بشه سریع پیداشون کرد. جدا از collectionFilterInput که داخلِ
+                         یک لیست جستجو می‌کنه؛ این‌یکی بین اسم لیست‌ها می‌گرده. -->
+                    <div class="actors-filter-search-wrap" style="margin-bottom: var(--space-3);">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="collectionsNavFilterInput" placeholder="جستجوی نام لیست..." oninput="filterCollectionsNav(this.value)">
+                    </div>
+                    <div id="collectionsList" ></div>
+                </div>
+                <div class="collection-viewer">
+                    <!-- 🔧 v4.4.3: بازطراحی‌شده — دو گروه مشخص با جداکننده، به‌جای انبوه استایل inline -->
+                    <div class="collection-header" id="activeCollectionHeader" style="display:none;">
+                        <div class="coll-identity">
+                            <h2 id="activeCollectionTitle" title="نام لیست">نام لیست</h2>
+                            <button class="coll-edit-btn" onclick="editCurrentCollectionName()" title="ویرایش نام لیست">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <span id="activeCollectionCount" class="badge" title="تعداد آیتم‌های این لیست">0</span>
+                        </div>
+
+                        <div class="coll-tools">
+                            <div class="coll-sort-group">
+                                <label for="collectionSortSelect"><i class="fas fa-sort-amount-down"></i> ترتیب:</label>
+                                <select id="collectionSortSelect" onchange="applyCollectionSort()">
+                                    <option value="default">پیش‌فرض (تاریخ افزودن)</option>
+                                    <option value="rating_desc">بالاترین امتیاز (IMDb)</option>
+                                    <option value="year_desc">جدیدترین سال ساخت</option>
+                                    <option value="title_asc">حروف الفبا (A-Z)</option>
+                                </select>
+                            </div>
+                            <div class="actors-filter-search-wrap" style="width:200px; flex:none;">
+                                <i class="fas fa-search" style="color:var(--text-muted); font-size:0.85rem;"></i>
+                                <input type="text" id="collectionFilterInput" placeholder="جستجو توی این لیست..." oninput="applyCollectionFilter()" autocomplete="off">
+                            </div>
+                            <div class="coll-tools-divider"></div>
+                            <button type="button" class="ui-btn ui-btn--danger-outline ui-btn--sm" onclick="deleteCurrentCollection()" title="حذف کامل این لیست">
+                                <i class="fas fa-trash-alt"></i> حذف لیست
+                            </button>
+                        </div>
+                    </div>
+                    <!-- 🆕 v4.3.0: بنر نتیجه، هم‌شکل با بقیه‌ی جاهای اپ -->
+                    <div id="collectionResultsBanner" class="search-results-banner" style="display:none;"></div>
+                    <div id="collectionItemsList" class="scroll-list collection-grid">
+                        <div class="es"><span class="es-icon"><i class="fas fa-layer-group"></i></span><div class="es-title">یک کالکشن را انتخاب کن</div><div class="es-hint">یا با «ساخت لیست جدید» یک کالکشن تازه بساز.</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: STATS -->
+        <div class="tab-content" id="stats">
+            <!-- 🔧 v4.5.0: این تب کاملاً توسط renderStats() ساخته می‌شه (ui.js).
+                 ظرف‌های خالیِ قبلی (stats-content / advanced-stats-content) حذف شدن چون
+                 renderStats از v4.5.0 کلِ innerHTML این تب رو خودش می‌سازه و اون‌ها
+                 هیچ‌وقت پر نمی‌شدن. -->
+        </div>
+
+        <!-- TAB 5: SETTINGS -->
+        <div class="tab-content" id="settings">
+            <!-- 🆕 v4.8.0: پنل تنظیمات — سلسله‌مراتبِ سه‌سطحی: بخش (.sp-section) ← گروه (.sp-group = عنوان + .sp-card) ← ردیف (.sp-row / .sp-block).
+                 تنظیم جدید = یک .sp-row داخل .sp-card مناسب (بدون CSS تازه). هر .sp-row و .sp-block خودکار در «جستجوی تنظیمات» پیدا می‌شود (data-sp-keys = کلمات کلیدیِ اضافه). .sp-row و .sp-block تو در تو نباشند.
+                 دسته‌ی جدید = <section class="sp-section" id="sp-xxx"> + یک دکمه‌ی .sp-nav-link با data-sp-target هم‌نام + (اختیاری) کلیدهای بخش در SETTINGS_SECTIONS برای «بازنشانی».
+                 قاعده‌ی ذخیره: هر تنظیم با onchange فوراً ذخیره می‌شود (saveSetting(key, value) یا توابع قبلی)؛ تنها استثنا کلیدهای API. -->
+            <div class="sp-hero">
+                <div class="sp-hero-title">
+                    <span class="sp-hero-icon"><i class="fas fa-cogs"></i></span>
+                    <div>
+                        <h2>مرکز کنترل و تنظیمات</h2>
+                    </div>
+                </div>
+                <div class="sp-search">
+                    <i class="fas fa-search"></i>
+                    <input type="search" id="spSearch" placeholder="جستجو در تنظیمات… (مثلاً برترین‌ها، کلید، پوستر)" autocomplete="off">
+                    <button type="button" class="sp-search-clear" id="spSearchClear" hidden aria-label="پاک‌کردن جستجو" title="پاک‌کردن جستجو (Esc)"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+            <div class="sp-layout">
+                <nav class="sp-nav" id="spNav" aria-label="دسته‌بندی تنظیمات">
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-appearance"><i class="fas fa-palette"></i><span>ظاهر و نمایش</span></button>
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-behavior"><i class="fas fa-sliders-h"></i><span>رفتار برنامه</span></button>
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-stats"><i class="fas fa-chart-bar"></i><span>آمار و برترین‌ها</span></button>
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-sources"><i class="fas fa-cloud"></i><span>منابع داده و کلیدها</span></button>
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-updates"><i class="fas fa-sync-alt"></i><span>بروزرسانی خودکار</span></button>
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-data"><i class="fas fa-database"></i><span>داده‌ها و نگهداری</span></button>
+                    <button type="button" class="sp-nav-link" data-sp-target="sp-about"><i class="fas fa-info-circle"></i><span>درباره</span></button>
+                </nav>
+                <div class="sp-main">
+
+                    <!-- ۱) ظاهر و نمایش -->
+                    <section class="sp-section" id="sp-appearance">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-palette"></i></span>
+                            <div class="sp-section-text"><h3>ظاهر و نمایش</h3><p>رنگ برنامه، میزان جزئیات و قالب تاریخ و ارقام.</p></div>
+                            <button type="button" class="sp-reset" data-sp-action="reset-section" data-sp-section="appearance" title="بازنشانی این بخش به پیش‌فرض"><i class="fas fa-undo"></i> بازنشانی</button>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-fill-drip"></i> رنگ و پوسته</h4>
+                            <div class="sp-card">
+                                <div class="sp-row sp-row--stack" data-sp-keys="theme رنگ تم">
+                                    <div class="sp-row-text"><div class="sp-label">تم رنگی</div><div class="sp-desc">تم مورد علاقه‌ات را برای کل محیط انتخاب کن.</div></div>
+                                    <div class="sp-row-control"><div class="theme-selector-grid" id="themeSelectorContainer"></div></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-eye"></i> نمایش محتوا</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="poster پوستر عکس اینترنت">
+                                    <div class="sp-row-text"><div class="sp-label">نمایش پوستر فیلم‌ها</div><div class="sp-desc">غیرفعال‌کردنش مصرف اینترنت را کم می‌کند.</div></div>
+                                    <div class="sp-row-control"><label class="switch"><input type="checkbox" id="settingShowPosters" onchange="saveAppearanceSettings()"><span class="slider round"></span></label></div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="compact فشرده تراکم فاصله">
+                                    <div class="sp-row-text"><div class="sp-label">حالت فشرده (Compact)</div><div class="sp-desc">فاصله‌ی بین آیتم‌ها کمتر می‌شود تا آیتم بیشتری دیده شود.</div></div>
+                                    <div class="sp-row-control"><label class="switch"><input type="checkbox" id="settingCompactMode" onchange="saveAppearanceSettings()"><span class="slider round"></span></label></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-calendar-alt"></i> قالب تاریخ و ارقام</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="تاریخ شمسی میلادی جلالی jalali gregorian calendar تقویم">
+                                    <div class="sp-row-text"><div class="sp-label">تقویم</div><div class="sp-desc">تاریخ‌ها (گزارش بروزرسانی، تاریخ افزودن، گزارش خطا) با این تقویم نمایش داده می‌شوند.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingDateCalendar" class="input-select" onchange="saveSetting('dateCalendar', this.value)">
+                                            <option value="jalali">شمسی (جلالی)</option>
+                                            <option value="gregorian">میلادی</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="ارقام digits فارسی انگلیسی لاتین latin اعداد">
+                                    <div class="sp-row-text"><div class="sp-label">ارقام</div><div class="sp-desc">ارقامِ تاریخ و ساعت و شمارنده‌های بزرگ آمار. سال و امتیازِ آثار همان‌طور که ثبت شده‌اند می‌مانند.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingDigitStyle" class="input-select" onchange="saveSetting('digitStyle', this.value)">
+                                            <option value="fa">فارسی (۱۲۳)</option>
+                                            <option value="en">انگلیسی (123)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="sp-row sp-row--compact" data-sp-keys="نمونه پیش‌نمایش preview">
+                                    <div class="sp-row-text"><div class="sp-label">پیش‌نمایش</div></div>
+                                    <div class="sp-row-control"><span class="sp-preview" id="spDatePreview">—</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ۲) رفتار برنامه -->
+                    <section class="sp-section" id="sp-behavior">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-sliders-h"></i></span>
+                            <div class="sp-section-text"><h3>رفتار برنامه</h3><p>شروع برنامه و نحوه‌ی بارگذاری لیست‌ها.</p></div>
+                            <button type="button" class="sp-reset" data-sp-action="reset-section" data-sp-section="behavior" title="بازنشانی این بخش به پیش‌فرض"><i class="fas fa-undo"></i> بازنشانی</button>
+                        </div>
+                        <div class="sp-group">
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="start tab شروع صفحه اول">
+                                    <div class="sp-row-text"><div class="sp-label">تب پیش‌فرض شروع</div><div class="sp-desc">صفحه‌ای که هنگام باز شدن برنامه می‌بینی.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingDefaultTab" class="input-select" onchange="saveBehaviorSettings()">
+                                            <option value="watched">آرشیو تماشا شده</option>
+                                            <option value="watchlist">لیست تماشا</option>
+                                            <option value="stats">آمار و گزارش</option>
+                                            <option value="collections">کالکشن‌ها</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="batch size اسکرول لود تعداد بارگذاری">
+                                    <div class="sp-row-text"><div class="sp-label">تعداد آیتم در هر بارگذاری (Batch Size)</div><div class="sp-desc">هر بار که اسکرول می‌کنی چند آیتم بارگذاری شود (۱۰ تا ۱۰۰، پیش‌فرض ۴۰).</div></div>
+                                    <div class="sp-row-control"><input type="number" id="settingBatchSize" class="input-small" value="40" min="10" max="100" onchange="saveDisplaySettings()"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ۳) آمار و برترین‌ها -->
+                    <section class="sp-section" id="sp-stats">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-chart-bar"></i></span>
+                            <div class="sp-section-text"><h3>آمار و برترین‌ها</h3><p>صفحه‌ی آمار و لیست‌های «برترین» در لیست تماشا.</p></div>
+                            <button type="button" class="sp-reset" data-sp-action="reset-section" data-sp-section="stats" title="بازنشانی این بخش به پیش‌فرض"><i class="fas fa-undo"></i> بازنشانی</button>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-trophy"></i> صفحه‌ی آمار</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="top برترین‌ها بازیگر کارگردان تعداد ردیف آمار">
+                                    <div class="sp-row-text"><div class="sp-label">تعداد ردیف در لیست‌های «برترین‌ها»</div><div class="sp-desc">در هر لیست برترینِ صفحه‌ی آمار (بازیگران، کارگردانان) چند نفر نشان داده شود (۳ تا ۲۰).</div></div>
+                                    <div class="sp-row-control">
+                                        <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-sp-action="open-stats"><i class="fas fa-chart-bar"></i> دیدن در آمار</button>
+                                        <input type="number" id="settingTopListLimit" class="input-small" value="5" min="3" max="20" onchange="saveDisplaySettings()">
+                                    </div>
+                                </div>
+                                <div class="sp-block" id="spStatsPanels" data-sp-keys="پنل آمار ترتیب مخفی نمایش شخصی‌سازی panels">
+                                    <div class="sp-label">پنل‌های صفحه‌ی آمار</div>
+                                    <div class="sp-desc">انتخاب کن کدام بخش‌ها در صفحه‌ی آمار دیده شوند و با چه ترتیبی. تغییرها همان لحظه ذخیره می‌شوند.</div>
+                                    <div class="sp-order-list" id="spStatsPanelsList"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-bookmark"></i> برترین‌های لیست تماشا</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="threshold آستانه امتیاز imdb">
+                                    <div class="sp-row-text"><div class="sp-label">آستانه‌ی امتیاز</div><div class="sp-desc">فقط آیتم‌هایی با امتیاز بالاتر از این عدد در «برترین‌ها»ی لیست تماشا می‌آیند (۵ تا ۹.۵).</div></div>
+                                    <div class="sp-row-control"><input type="number" id="settingWatchlistThreshold" class="input-small" value="8.0" min="5" max="9.5" step="0.1" onchange="saveDisplaySettings()"></div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="new seasons فصل جدید سریال در حال پخش">
+                                    <div class="sp-row-text"><div class="sp-label">شامل فصل‌های جدید باشد؟</div><div class="sp-desc">سریال‌های در حال پخش هم در بخش «برترین‌ها» نشان داده شوند.</div></div>
+                                    <div class="sp-row-control"><label class="switch"><input type="checkbox" id="settingIncludeNewSeasons" onchange="saveDisplaySettings()"><span class="slider round"></span></label></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ۴) منابع داده و کلیدها -->
+                    <section class="sp-section" id="sp-sources">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-cloud"></i></span>
+                            <div class="sp-section-text"><h3>منابع داده و کلیدها</h3><p>اطلاعات فیلم‌ها و سریال‌ها از کجا گرفته شود.</p></div>
+                            <button type="button" class="sp-reset" data-sp-action="reset-section" data-sp-section="sources" title="بازنشانی منبع و حالت هیبرید (کلیدهای API دست نمی‌خورند)"><i class="fas fa-undo"></i> بازنشانی</button>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-search"></i> منبع جستجو</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="source omdb tmdb منبع جستجو">
+                                    <div class="sp-row-text"><div class="sp-label">منبع پیش‌فرض جستجو</div><div class="sp-desc">هنگام جستجوی فیلم یا سریال جدید، اطلاعات از این سایت دریافت می‌شود.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingDataSource" class="input-select sp-select-wide" onchange="saveDataSource()">
+                                            <option value="omdb">OMDb API (پیش‌فرض - دیتابیس جامع)</option>
+                                            <option value="tmdb">TMDB (تکمیلی - جزئیات دقیق‌تر)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-key"></i> کلیدهای API</h4>
+                            <div class="sp-card" id="spApiCard">
+                                <div class="sp-row sp-row--stack" data-sp-keys="omdb api key کلید">
+                                    <div class="sp-row-text"><div class="sp-label">OMDb API Key</div><div class="sp-desc">کلید اختصاصی تو برای OMDb. <a class="sp-link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">دریافت رایگان ←</a></div></div>
+                                    <div class="sp-row-control sp-secret"><input type="password" id="settingApiKey" placeholder="Example: a1b2c3d4" autocomplete="new-password"><button type="button" class="sp-eye" data-sp-reveal="settingApiKey" title="نمایش / پنهان"><i class="fas fa-eye"></i></button></div>
+                                </div>
+                                <div class="sp-row sp-row--stack" data-sp-keys="tmdb api key کلید">
+                                    <div class="sp-row-text"><div class="sp-label">TMDB API Key (نسخه ۳)</div><div class="sp-desc">کلید API نسخه‌ی ۳ از TMDB. <a class="sp-link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">دریافت کلید ←</a></div></div>
+                                    <div class="sp-row-control sp-secret"><input type="password" id="settingTmdbApiKey" placeholder="Example: 32-characters-key..." autocomplete="new-password"><button type="button" class="sp-eye" data-sp-reveal="settingTmdbApiKey" title="نمایش / پنهان"><i class="fas fa-eye"></i></button></div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="hybrid هیبرید امتیاز دقیق">
+                                    <div class="sp-row-text"><div class="sp-label">موتور هیبریدی (امتیاز دقیق)</div><div class="sp-desc">هنگام استفاده از TMDB، امتیاز را از OMDb می‌گیرد (هر دو کلید لازم است).</div></div>
+                                    <div class="sp-row-control"><label class="switch"><input type="checkbox" id="settingHybridMode"><span class="slider round"></span></label></div>
+                                </div>
+                                <div class="sp-card-foot">
+                                    <button type="button" onclick="saveApiKeys(); spClearDirty('spApiCard')" class="ui-btn ui-btn--primary ui-btn--sm"><i class="fas fa-save"></i> ذخیره کلیدها</button>
+                                    <button type="button" onclick="testApiConnection()" class="ui-btn ui-btn--ghost ui-btn--sm"><i class="fas fa-plug"></i> تست اتصال</button>
+                                    <span class="sp-dirty"><i class="fas fa-circle"></i> تغییر ذخیره‌نشده</span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ۵) بروزرسانی خودکار -->
+                    <section class="sp-section" id="sp-updates">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-sync-alt"></i></span>
+                            <div class="sp-section-text"><h3>بروزرسانی خودکار</h3><p>به‌روز نگه‌داشتن امتیاز و رأی آیتم‌ها در پس‌زمینه.</p></div>
+                            <button type="button" class="sp-reset" data-sp-action="reset-section" data-sp-section="updates" title="بازنشانی این بخش به پیش‌فرض"><i class="fas fa-undo"></i> بازنشانی</button>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-bolt"></i> اجرای خودکار</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="auto update پس‌زمینه امتیاز رای">
+                                    <div class="sp-row-text"><div class="sp-label">بروزرسانی پس‌زمینه</div><div class="sp-desc">امتیاز و رأی آیتم‌ها به‌صورت خودکار به‌روز می‌شود.</div></div>
+                                    <div class="sp-row-control"><label class="switch"><input type="checkbox" id="settingAutoUpdate" onchange="saveUpdateSettings()"><span class="slider round"></span></label></div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="limit سقف روزانه آپدیت">
+                                    <div class="sp-row-text"><div class="sp-label">سقف بروزرسانی روزانه</div><div class="sp-desc">حداکثر تعداد آیتمی که در هر روز خودکار به‌روز می‌شود (۵ تا ۲۰۰).</div></div>
+                                    <div class="sp-row-control"><input type="number" id="settingUpdateLimit" class="input-small" value="20" min="5" max="200" onchange="saveUpdateSettings()"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-history"></i> گزارش بروزرسانی</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="گزارش بازه روز report window">
+                                    <div class="sp-row-text"><div class="sp-label">بازه‌ی گزارش</div><div class="sp-desc">گزارش بروزرسانی‌ها چند روز گذشته را نشان بدهد.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingLogReportDays" class="input-select" onchange="saveSetting('logReportDays', this.value)">
+                                            <option value="7">۷ روز گذشته</option>
+                                            <option value="14">۱۴ روز گذشته</option>
+                                            <option value="30">۳۰ روز گذشته</option>
+                                            <option value="90">۹۰ روز گذشته</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <details class="sp-block sp-details" id="spLogDetails" open data-sp-keys="گزارش لاگ تاریخچه history">
+                                    <summary><span class="sp-details-title"><i class="fas fa-list"></i> جدول گزارش</span><span class="sp-pill" id="spLogCount">—</span></summary>
+                                    <div class="sp-details-body"><div id="updateLogContainer"></div></div>
+                                </details>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ۶) داده‌ها و نگهداری -->
+                    <section class="sp-section" id="sp-data">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-database"></i></span>
+                            <div class="sp-section-text"><h3>داده‌ها و نگهداری</h3><p>پشتیبان‌گیری، پاک‌سازی خودکار و بررسی سلامت آرشیو.</p></div>
+                            <button type="button" class="sp-reset" data-sp-action="reset-section" data-sp-section="data" title="بازنشانی یادآوری و پاک‌سازی به پیش‌فرض"><i class="fas fa-undo"></i> بازنشانی</button>
+                        </div>
+                        <div class="sp-kpis">
+                            <div class="sp-kpi"><i class="fas fa-film"></i><b id="healthItemCount">0</b><span>آثار فعال</span></div>
+                            <div class="sp-kpi"><i class="fas fa-hdd"></i><b id="healthDbSize">0 KB</b><span>حجم دیتابیس</span></div>
+                            <div class="sp-kpi"><i class="fas fa-trash-alt"></i><b id="spKpiTrash">0</b><span>در سطل آشغال</span></div>
+                            <div class="sp-kpi"><i class="fas fa-shield-alt"></i><b id="spKpiBackup">—</b><span>آخرین بک‌آپ</span></div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-save"></i> پشتیبان‌گیری و بازگردانی</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="آخرین بک‌آپ بکاپ وضعیت پشتیبان backup">
+                                    <div class="sp-row-text"><div class="sp-label">وضعیت پشتیبان</div><div class="sp-desc">آخرین باری که نسخه‌ی پشتیبان (JSON) گرفتی.</div></div>
+                                    <div class="sp-row-control"><span class="sp-status" id="spBackupStatus">—</span></div>
+                                </div>
+                                <div class="sp-block" data-sp-keys="backup بک‌آپ بکاپ پشتیبان اکسل csv json export import بازگردانی">
+                                    <div class="sp-actions">
+                                        <button type="button" onclick="exportCSV()" class="sp-action sp-action--csv"><i class="fas fa-file-csv"></i><span>خروجی اکسل</span></button>
+                                        <button type="button" onclick="exportData()" class="sp-action sp-action--backup"><i class="fas fa-download"></i><span>دانلود بک‌آپ</span></button>
+                                        <button type="button" onclick="document.getElementById('importFile').click()" class="sp-action sp-action--restore"><i class="fas fa-upload"></i><span>بازگردانی</span></button>
+                                    </div>
+                                    <div class="sp-note">برای انتقال اطلاعات به دستگاه دیگر، فایل JSON بک‌آپ را دانلود و بازگردانی کن.</div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="یادآوری بک‌آپ بکاپ هشدار reminder backup">
+                                    <div class="sp-row-text"><div class="sp-label">یادآوری پشتیبان‌گیری</div><div class="sp-desc">اگر بیشتر از این مدت بک‌آپ نگرفته باشی، هشدار بالای صفحه نشان داده می‌شود.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingBackupDays" class="input-select" onchange="saveSetting('backupReminderDays', this.value)">
+                                            <option value="0">خاموش</option>
+                                            <option value="3">هر ۳ روز</option>
+                                            <option value="7">هر ۷ روز</option>
+                                            <option value="14">هر ۱۴ روز</option>
+                                            <option value="30">هر ۳۰ روز</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-exchange-alt"></i> انتقال تنظیمات</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="خروجی ورودی تنظیمات export import settings json">
+                                    <div class="sp-row-text"><div class="sp-label">خروجی و ورودی تنظیمات</div><div class="sp-desc">فقط تنظیمات (بدون کلیدهای API و بدون آثار) برای انتقال ظاهر و رفتار برنامه به دستگاه دیگر.</div></div>
+                                    <div class="sp-row-control">
+                                        <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-sp-action="export-settings"><i class="fas fa-file-export"></i> خروجی</button>
+                                        <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-sp-action="import-settings"><i class="fas fa-file-import"></i> ورودی</button>
+                                        <input type="file" id="spSettingsImportFile" accept=".json,application/json" hidden>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-broom"></i> پاک‌سازی خودکار</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="سطل آشغال trash حذف خودکار نگهداری">
+                                    <div class="sp-row-text"><div class="sp-label">حذف خودکار سطل آشغال</div><div class="sp-desc">آیتم‌های داخل سطل آشغال بعد از این مدت برای همیشه حذف می‌شوند (بررسی هنگام باز شدن برنامه). آیتم‌هایی که تاریخ حذف ندارند هرگز خودکار پاک نمی‌شوند. <span id="spTrashHint"></span></div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingTrashDays" class="input-select" onchange="saveSetting('trashAutoPurgeDays', this.value)">
+                                            <option value="0">هرگز</option>
+                                            <option value="7">بعد از ۷ روز</option>
+                                            <option value="14">بعد از ۱۴ روز</option>
+                                            <option value="30">بعد از ۳۰ روز</option>
+                                            <option value="60">بعد از ۶۰ روز</option>
+                                            <option value="90">بعد از ۹۰ روز</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="لاگ گزارش بروزرسانی نگهداری retention">
+                                    <div class="sp-row-text"><div class="sp-label">نگهداری گزارش‌های بروزرسانی</div><div class="sp-desc">گزارش‌های قدیمی‌تر از این مدت پاک می‌شوند تا دیتابیس سبک بماند.</div></div>
+                                    <div class="sp-row-control">
+                                        <select id="settingLogRetention" class="input-select" onchange="saveSetting('logRetentionDays', this.value)">
+                                            <option value="0">همیشه نگه‌دار</option>
+                                            <option value="30">۳۰ روز</option>
+                                            <option value="90">۹۰ روز</option>
+                                            <option value="180">۱۸۰ روز</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sp-group">
+                            <h4 class="sp-group-title"><i class="fas fa-toolbox"></i> ابزارهای نگهداری</h4>
+                            <div class="sp-card">
+                                <div class="sp-row" data-sp-keys="doctor دکتر آرشیو اسکن ناقص خراب">
+                                    <div class="sp-row-text"><div class="sp-label">دکتر آرشیو</div><div class="sp-desc">اسکن خودکار برای پیدا کردن اطلاعات ناقص یا خراب.</div></div>
+                                    <div class="sp-row-control"><button type="button" onclick="runDrArchive()" class="ui-btn ui-btn--ghost ui-btn--sm"><i class="fas fa-stethoscope"></i> شروع اسکن</button></div>
+                                    <div id="drArchiveResults" class="sp-row-results" style="display:none;"></div>
+                                </div>
+                                <div class="sp-row" data-sp-keys="health سلامت سیستم api اینترنت دیتابیس">
+                                    <div class="sp-row-text"><div class="sp-label">سلامت سیستم</div><div class="sp-desc">وضعیت دیتابیس، اینترنت و کلیدهای API را بررسی می‌کند.</div></div>
+                                    <div class="sp-row-control"><button type="button" onclick="runSystemHealthCheck()" class="ui-btn ui-btn--ghost ui-btn--sm"><i class="fas fa-heartbeat"></i> شروع بررسی</button></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ۷) درباره -->
+                    <section class="sp-section" id="sp-about">
+                        <div class="sp-section-head">
+                            <span class="sp-section-icon"><i class="fas fa-info-circle"></i></span>
+                            <div class="sp-section-text"><h3>درباره</h3><p>نسخه و وضعیت فنی برنامه؛ برای گزارش مشکل به کار می‌آید.</p></div>
+                        </div>
+                        <div class="sp-group">
+                            <div class="sp-card">
+                                <div class="sp-row sp-row--compact" data-sp-keys="نسخه version build"><div class="sp-row-text"><div class="sp-label">نسخه‌ی برنامه</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutVersion">—</span></div></div>
+                                <div class="sp-row sp-row--compact" data-sp-keys="تاریخ ساخت build date"><div class="sp-row-text"><div class="sp-label">تاریخ ساخت</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutBuild">—</span></div></div>
+                                <div class="sp-row sp-row--compact" data-sp-keys="دیتابیس ساختار schema dexie indexeddb"><div class="sp-row-text"><div class="sp-label">نسخه‌ی ساختار دیتابیس</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutDb">—</span></div></div>
+                                <div class="sp-row sp-row--compact"><div class="sp-row-text"><div class="sp-label">آثار فعال</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutItems">—</span></div></div>
+                                <div class="sp-row sp-row--compact"><div class="sp-row-text"><div class="sp-label">در سطل آشغال</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutTrash">—</span></div></div>
+                                <div class="sp-row sp-row--compact"><div class="sp-row-text"><div class="sp-label">گزارش‌های بروزرسانی ثبت‌شده</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutLogs">—</span></div></div>
+                                <div class="sp-row sp-row--compact" data-sp-keys="حافظه فضا storage quota"><div class="sp-row-text"><div class="sp-label">فضای مصرفیِ مرورگر برای این برنامه</div></div><div class="sp-row-control"><span class="sp-value" id="spAboutStorage">—</span></div></div>
+                                <div class="sp-row" data-sp-keys="تشخیصی diagnostics گزارش مشکل کپی">
+                                    <div class="sp-row-text"><div class="sp-label">اطلاعات تشخیصی</div><div class="sp-desc">خلاصه‌ی فنیِ برنامه (نسخه، تعدادها، مرورگر) را کپی می‌کند تا در گزارش مشکل بفرستی. کلیدهای API در آن نیست.</div></div>
+                                    <div class="sp-row-control"><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-sp-action="copy-diagnostics"><i class="fas fa-copy"></i> کپی اطلاعات</button></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div class="sp-empty" id="spEmpty" hidden><i class="fas fa-search"></i> تنظیمی با این عبارت پیدا نشد.</div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    
+    <button onclick="scrollToTop()" id="backToTopBtn" title="بازگشت به بالا"><i class="fas fa-arrow-up"></i></button>
+    
+    <div id="editModal" class="modal">
+        <div class="modal-content md-edit">
+            <div class="md-head">
+                <span class="md-icon"><i class="fas fa-pen"></i></span>
+                <div class="md-head-text"><div class="md-title">ویرایش آیتم</div><div class="md-sub" id="modalTitle"></div></div>
+                <button type="button" class="md-close" onclick="closeModal()" aria-label="بستن"><i class="fas fa-times"></i></button>
+            </div>
+            <form id="editForm">
+                <input type="hidden" id="editId">
+                <div class="md-body">
+                    <div class="fld-grid-2">
+                        <div class="fld"><label class="fld-label" for="editRating"><i class="fas fa-star fld-ico-star"></i> امتیاز شما</label><input type="number" id="editRating" min="0" max="10" step="0.1"></div>
+                        <div class="fld" id="modalWatchedToContainer" style="display:none;"><label class="fld-label" for="editWatchedTo"><i class="fas fa-tv"></i> تا کدام فصل دیده‌ای؟</label><input type="text" id="editWatchedTo"></div>
+                    </div>
+                    <div class="fld"><label class="fld-label"><i class="fas fa-tags"></i> ژانرها <span class="fld-hint">(انتخاب ۱ تا ۵)</span></label><div class="genre-selector-container"><div id="modalGenreCheckboxes" class="genre-checkbox-grid"></div></div></div>
+                    <div class="fld"><label class="fld-label" for="editImdbLink"><i class="fab fa-imdb"></i> لینک IMDb یا کد TT</label><input type="url" id="editImdbLink"></div>
+                    <div class="fld fld--note" id="editNoteContainer"><label class="fld-label" for="editNotes"><i class="fas fa-pen-alt"></i> یادداشت</label><textarea id="editNotes" oninput="handleModalNoteSuggestions(event,'editNoteSugg')" onfocus="handleModalNoteSuggestions(event,'editNoteSugg')" autocomplete="off"></textarea><div id="editNoteSugg" class="suggestions-dropdown" style="display:none;"></div></div>
+                </div>
+                <div class="md-foot">
+                    <button type="submit" class="ui-btn ui-btn--primary"><i class="fas fa-save"></i> ذخیره تغییرات</button>
+                    <button type="button" onclick="closeModal()" class="ui-btn ui-btn--ghost">لغو</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- NEW: Mark as Watched Modal (Polished) -->
+    <div id="markWatchedModal" class="modal">
+        <div class="modal-content md-small md-tone-success">
+            <div class="md-head">
+                <span class="md-icon"><i class="fas fa-check-circle"></i></span>
+                <div class="md-head-text"><div class="md-title">ثبت تماشا</div><div class="md-sub" id="mw-title"></div></div>
+                <button type="button" class="md-close" onclick="closeMarkWatchedModal()" aria-label="بستن"><i class="fas fa-times"></i></button>
+            </div>
+            <form onsubmit="event.preventDefault(); submitMarkWatched();">
+                <input type="hidden" id="mw-id">
+                <div class="md-body">
+                    <div class="fld"><label class="fld-label" for="mw-rating"><i class="fas fa-star fld-ico-star"></i> امتیاز شما (۰ تا ۱۰)</label><input type="number" id="mw-rating" min="0" max="10" step="0.1" class="full-width input-styled" placeholder="مثلاً: 8.5 (اختیاری)"></div>
+                    <div class="fld" id="mw-series-section" style="display:none;"><label class="fld-label" for="mw-watched-to"><i class="fas fa-tv"></i> آخرین وضعیت تماشا</label><input type="text" id="mw-watched-to" class="full-width input-styled" placeholder="مثلاً: فصل 2"><div class="fld-hint">اگر تا آخرین فصل موجود دیده‌ای، خالی بگذار.</div></div>
+                    <div class="fld fld--note" id="mwNoteContainer"><label class="fld-label" for="mw-notes"><i class="fas fa-pen-alt"></i> یادداشت / نقد کوتاه</label><textarea id="mw-notes" class="full-width input-styled" placeholder="نظرتان را بنویسید..." rows="3" oninput="handleModalNoteSuggestions(event,'mwNoteSugg')" onfocus="handleModalNoteSuggestions(event,'mwNoteSugg')" autocomplete="off"></textarea><div id="mwNoteSugg" class="suggestions-dropdown" style="display:none;"></div></div>
+                </div>
+                <div class="md-foot">
+                    <button type="submit" class="ui-btn ui-btn--success"><i class="fas fa-save"></i> ثبت در آرشیو</button>
+                    <button type="button" class="ui-btn ui-btn--ghost" onclick="closeMarkWatchedModal()">انصراف</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="collectionModal" class="modal">
+        <div class="modal-content md-small">
+            <div class="md-head">
+                <span class="md-icon"><i class="fas fa-layer-group"></i></span>
+                <div class="md-head-text"><div class="md-title">افزودن به کالکشن</div><div class="md-sub">کالکشنِ مقصد را انتخاب کن.</div></div>
+                <button type="button" class="md-close" onclick="closeCollectionModal()" aria-label="بستن"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="md-body"><div id="collectionModalList" class="collection-select-list"></div></div>
+        </div>
+    </div>
+    
+    <!-- 🆕 v4.0.0: مودال پیش‌نمایش سریع — جایگزین رفتار قدیمیِ jumpToItem برای همه‌ی
+         نقاط ورودیِ «برو به این آیتم» (dropdown چک سریع، فیلموگرافی بازیگر، رادار فصل جدید) -->
+    <div id="itemPreviewModal" class="modal">
+        <div class="modal-content">
+            <div class="md-head">
+                <span class="md-icon"><i class="fas fa-eye"></i></span>
+                <div class="md-head-text"><div class="md-title">پیش‌نمایش سریع</div></div>
+                <button type="button" class="md-close" onclick="closeItemPreview()" aria-label="بستن"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="md-body"><div id="previewModalBody"></div></div>
+            <div class="md-foot">
+                <button type="button" class="ui-btn ui-btn--primary" onclick="previewGoToFullList()"><i class="fas fa-list"></i> نمایش در لیست کامل</button>
+                <button type="button" class="ui-btn ui-btn--ghost" onclick="previewEditItem()"><i class="fas fa-edit"></i> ویرایش</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="randomModal" class="modal">
+        <div class="modal-content rp-modal">
+            <div class="md-head">
+                <span class="md-icon"><i class="fas fa-dice"></i></span>
+                <div class="md-head-text"><div class="md-title">پیشنهاد هوشمند</div><div class="md-sub">یک اثر تصادفی از لیست تماشا</div></div>
+                <button type="button" class="md-close" onclick="closeRandomModal()" aria-label="بستن"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="md-body"><div id="randomResultContent" class="rp-body"><i class="fas fa-spinner fa-spin fa-3x"></i></div></div>
+            <div class="md-foot"><button type="button" onclick="pickRandomMovie()" class="ui-btn ui-btn--primary"><i class="fas fa-sync"></i> یکی دیگه پیشنهاد بده</button></div>
+        </div>
+    </div>
+    
+    <div id="loadingOverlay" class="app-loading-overlay">
+        <div class="ui-lock-card"><i class="fas fa-circle-notch fa-spin"></i><span>در حال پردازش...</span></div>
+    </div>
+    <div id="imageModal" class="image-modal">
+        <button type="button" class="md-close close-image-btn" aria-label="بستن"><i class="fas fa-times"></i></button>
+        <img class="full-size-img" id="fullImage">
+        <div id="fullImageCaption"></div>
+    </div>
+
+    <!-- core.js: دیتابیس، تنظیمات، API، منطق داده -->
+    <script src="core.js"></script>
+    <!-- ui.js: رندر کارت‌ها، چارت‌ها، تب‌ها، رابط کاربری -->
+    <script src="ui.js"></script>
+	
+	    <!-- Random Picker Modal -->
+
+    <!-- Bulk Action Floating Bar -->
+    <div id="bulkActionBar" class="bulk-bar">
+        <div class="bulk-info">
+            <span id="selectedCount" class="bulk-count">0</span><span >آیتم انتخاب شده</span>
+        </div>
+        <div class="bulk-actions">
+            <button onclick="bulkAddToCollection()" class="bulk-btn bulk-btn-add"><i class="fas fa-folder-plus"></i> افزودن به لیست</button>
+            <button onclick="bulkDelete()" class="bulk-btn bulk-btn-del"><i class="fas fa-trash"></i> حذف</button>
+            <button onclick="toggleBulkMode()" class="bulk-close" title="لغو انتخاب"><i class="fas fa-times"></i></button>
+        </div>
+    </div>
+<!-- Floating Bulk Button -->
+<button class="fab-bulk" onclick="toggleBulkMode()" title="انتخاب گروهی">
+    <i class="fas fa-tasks"></i>
+</button>
+
+<!-- 🛡️ پنل «گزارش و خطاهای سیستم» (v4.9.0: بازطراحی هم‌سبک بقیه‌ی سایت) -->
+<div id="ebPanel" class="eb-panel-overlay" style="display:none;">
+    <div class="eb-panel" role="dialog" aria-label="گزارش و خطاهای سیستم">
+        <div class="eb-head">
+            <span class="eb-head-icon"><i class="fas fa-shield-alt"></i></span>
+            <div class="eb-head-text">
+                <h3>گزارش و خطاهای سیستم</h3>
+                <p>خطاهای زمان اجرا، شبکه و بروزرسانی. فقط روی همین دستگاه و تا ۲۰۰ موردِ آخر نگه‌داری می‌شوند.</p>
+            </div>
+            <div class="eb-head-chips">
+                <span class="eb-chip" title="همه‌ی موارد ثبت‌شده">کل <b id="eb-panel-count">0</b></span>
+                <span class="eb-chip eb-chip--bad" title="خطاهای واقعی (بدون خطای شبکه)">خطا <b id="eb-real-count">0</b></span>
+                <span class="eb-chip eb-chip--net" title="قطعی اتصال (VPN یا اینترنت)">شبکه <b id="eb-net-count">0</b></span>
+            </div>
+            <button type="button" class="eb-close-btn" onclick="closeErrorBoundaryPanel()" aria-label="بستن"><i class="fas fa-times"></i></button>
+        </div>
+
+        <div class="eb-toolbar">
+            <div class="eb-filter-group">
+                <button type="button" class="eb-filter-btn active" data-ebfilter="all"     onclick="ebApplyFilter('all', this)">همه <span class="eb-fcount">0</span></button>
+                <button type="button" class="eb-filter-btn"        data-ebfilter="runtime" onclick="ebApplyFilter('runtime', this)">Runtime <span class="eb-fcount">0</span></button>
+                <button type="button" class="eb-filter-btn"        data-ebfilter="promise" onclick="ebApplyFilter('promise', this)">Promise <span class="eb-fcount">0</span></button>
+                <button type="button" class="eb-filter-btn"        data-ebfilter="manual"  onclick="ebApplyFilter('manual', this)">دستی <span class="eb-fcount">0</span></button>
+                <button type="button" class="eb-filter-btn"        data-ebfilter="console" onclick="ebApplyFilter('console', this)">کنسول <span class="eb-fcount">0</span></button>
+                <button type="button" class="eb-filter-btn"        data-ebfilter="network" onclick="ebApplyFilter('network', this)">شبکه <span class="eb-fcount">0</span></button>
+            </div>
+            <div class="eb-search">
+                <i class="fas fa-search"></i>
+                <input type="search" id="eb-search" placeholder="جستجو در پیام‌ها…" autocomplete="off" oninput="ebRender()">
+            </div>
+        </div>
+
+        <div class="eb-options">
+            <div class="eb-opt"><label class="switch"><input type="checkbox" id="eb-hide-network" onchange="ebRender()"><span class="slider round"></span></label><label for="eb-hide-network">مخفی کردن خطاهای شبکه</label></div>
+            <div class="eb-opt"><label class="switch"><input type="checkbox" id="eb-group" checked onchange="ebRender()"><span class="slider round"></span></label><label for="eb-group">گروه‌بندی خطاهای تکراری</label></div>
+            <div class="eb-toolbar-actions">
+                <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" onclick="ebCopyForClaude()" title="کپی JSON برای Claude"><i class="fas fa-copy"></i> کپی برای Claude</button>
+                <button type="button" class="ui-btn ui-btn--danger-outline ui-btn--sm" onclick="ebClearAll()" title="پاک کردن همه لاگ‌ها"><i class="fas fa-trash"></i> پاک کردن</button>
+            </div>
+        </div>
+
+        <div id="eb-hint" class="eb-hint" hidden><i class="fas fa-info-circle"></i> همه‌ی موارد ثبت‌شده از نوع شبکه‌اند؛ معمولاً یعنی VPN یا اینترنت قطع بوده است. داده‌های شما دست‌نخورده می‌مانند و بروزرسانی خودکار بعد از وصل شدن اتصال از همان‌جا ادامه می‌دهد.</div>
+
+        <div id="eb-log-list" class="eb-log-list">
+            <div class="es es--ok"><span class="es-icon"><i class="fas fa-check-circle"></i></span><div class="es-title">هیچ خطایی ثبت نشده است</div></div>
+        </div>
+
+        <div class="eb-panel-footer"><span id="eb-footer-info"></span></div>
+    </div>
+</div>
+
+</body>
+</html>
