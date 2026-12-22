@@ -1156,6 +1156,64 @@ function testUiJsBlocksInRightSections() {
   }
 }
 
+// ── تست‌ها (v4.18.4 — مرتب‌سازی core.js) ─────────────────────
+
+const CORE_JS_FUNCTIONS = ['_dateLocale', 'fmtDate', 'fmtNum', 'sanitizeSetting', 'itemMatchesYearFilter', 'itemMatchesCountryFilter', 'showToast', 'logUpdate', 'loadUpdateLogs', '_msgEscape', '_msgBox', '_msgWire', 'showOverlayMessage', 'showCustomAlert', 'showCustomConfirm', 'showCustomPrompt', '_initErrorBoundary', '_showStatusReport', '_probeHost', 'lockUI', 'unlockUI', 'showImportChoiceOverlay', 'normalizeCountries', 'escapeHtml', 'emptyStateHtml', 'sanitizeUrl', 'hasImdbRating', 'imdbRatingText', 'debounce', 'setupGlobalEventListeners', '_applyAppearanceClasses', 'loadSettings', 'saveSettingsToStorage', 'loadSettingsFromDB', 'applyTheme', 'renderThemeSelector', 'updateHealthStats', 'loadData', 'loadCollectionsData', 'loadActorsData', 'saveData', 'refreshCurrentTab', 'moveItemToTrash', 'normalizeString', 'getSearchMatchScore', 'filterAndRankBySearch', 'extractTitleAndYear', 'fetchMetadata', 'fetchOmdbData', 'fetchTmdbData', 'populateFormWithData', 'mapGenres', 'setupInfiniteScroll', 'triggerLoadForId', '_clearBatchTracking', 'collapseBatch', 'expandBatch', '_getWindowingObserver', '_safeRenderItemCard', 'loadNextBatch', 'executeImport', '_tmdbFallbackSearch', '_applyTmdbDetails', '_bgFetch', '_classifyUpdateError', '_updateFailReason', '_isCoolingDown', 'runBackgroundUpdate', 'fetchActorFullData', 'runActorBackgroundUpdate', 'sortLibrary', 'hexToRgba', 'setupTabs', 'renderGenreCheckboxes', 'renderGenreFilterOptions', 'renderCountryFilterOptions', 'setupFormListeners', 'syncFilterUI', '_trashRetentionMs', 'countTrashOlderThan', 'cleanupTrash', 'pruneUpdateLogs', 'syncAppVersionToHeader', 'sortArrayForCollection'];
+const CORE_JS_WINDOW_EXPORTS = ['runSystemHealthCheck', 'saveDisplaySettings', 'saveAppearanceSettings', 'saveBehaviorSettings', 'saveApiKeys', 'saveDataSource', 'testApiConnection', 'saveUpdateSettings', 'getBgUpdateStatus', 'resetDailyUpdateCount', 'deleteItem', 'checkDuplicateSimple', 'handleTitleLiveCheck', 'fillFormFromSuggestion', 'exportData', 'importData', 'handleMasterSearch', 'clearGlobalSearch', 'setWatchlistFilter', 'filterByGenre', 'changeSort', 'collectionSortMode', 'applyCollectionSort', 'sortArrayForCollection', 'actorSortMode', 'applyActorSort'];
+const CORE_JS_STATE_NAMES = ['DB_NAME', 'DB_VERSION', 'APP_VERSION', 'APP_BUILD_DATE', 'APP_THEMES', 'DEFAULT_SETTINGS', 'db', 'mediaLibrary', 'collectionsLibrary', 'actorsLibrary', 'updateLogsCache', 'appSettings', 'SETTINGS_SCHEMA', 'SETTINGS_SECTIONS', 'currentSortMethod', 'currentGenreFilter', 'uiRatingFilter', 'currentCountryFilter', 'currentYearFilter', 'collectionsNavFilter', 'watchlistTypeFilter', 'isBulkMode', 'selectedItems', 'hasUnsavedChanges', 'filteredMovies', 'filteredSeries', 'filteredRewatch', 'filteredUnwatched', 'filteredNewSeasons', 'filteredCollectionItems', 'indices', 'WINDOWING_ENABLED', 'MAX_EXPANDED_BATCHES', '_renderedBatches', '_windowingObserver', 'genreMap', 'allGenres', '_MSG_TONES', '_UPDATE_COOLDOWN_MS', '_bgLastHost', '_bgUpdateRunning', '_bgActorUpdateRunning', 'ACTOR_POLITE_DELAY_MS', 'form', '_debouncedSearch'];
+
+function testCoreJsOrganized() {
+  const src = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  // ۱) آکولادها متعادل
+  const openB = (src.match(/\{/g) || []).length;
+  const closeB = (src.match(/\}/g) || []).length;
+  if (openB !== closeB) throw new Error(`core.js: آکولادها نامتعادل‌اند — ${openB} باز در برابر ${closeB} بسته (v4.18.4)`);
+  // ۲) سربرگ بخش‌ها با قالب یک‌دست: // ===== N. title =====
+  const headerRe = /^\/\/ ===== (\d+)\. (.+?) =====\s*$/gm;
+  const headers = [];
+  let m;
+  while ((m = headerRe.exec(src))) headers.push({ n: parseInt(m[1], 10), title: m[2].trim(), idx: m.index });
+  if (headers.length < 12) throw new Error(`core.js: باید حداقل ۱۲ بخش سربرگ‌دار باشد — الان ${headers.length} بخش (v4.18.4)`);
+  headers.forEach((h, i) => {
+    if (h.n !== i + 1) throw new Error(`core.js: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.4)`);
+  });
+  // ۳) فهرست مطالب (بلوک // TOC ... // TOC) بالای فایل و دقیقاً مطابق سربرگ‌ها
+  const tocM = src.match(/\/\/ TOC\r?\n([\s\S]*?)\r?\n\/\/ TOC\b/);
+  if (!tocM) throw new Error('core.js: فهرست مطالب (بلوک // TOC ... // TOC) بالای فایل نیست (v4.18.4)');
+  if (tocM.index > headers[0].idx) throw new Error('core.js: فهرست مطالب باید قبل از اولین سربرگ بخش باشد (v4.18.4)');
+  const toc = tocM[1].split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const mm = l.replace(/^\/\/\s*/, '').match(/^(\d+)\. (.+)$/);
+    return mm ? { n: parseInt(mm[1], 10), title: mm[2].trim() } : null;
+  }).filter(Boolean);
+  if (toc.length !== headers.length) throw new Error(`core.js: تعداد فهرست مطالب (${toc.length}) با سربرگ‌ها (${headers.length}) نمی‌خواند (v4.18.4)`);
+  toc.forEach((t, i) => {
+    if (t.n !== headers[i].n || t.title !== headers[i].title) {
+      throw new Error(`core.js: فهرست مطالب با سربرگ ${i + 1} نمی‌خواند — «${t.title}» در برابر «${headers[i].title}» (v4.18.4)`);
+    }
+  });
+  // ۴) هیچ بخشی خالی نیست (بعد از هر سربرگ، دست‌کم یک خط کد غیرکامنت تا سربرگ بعدی)
+  headers.forEach((h, i) => {
+    const start = src.indexOf('\n', h.idx) + 1;
+    const end = i + 1 < headers.length ? headers[i + 1].idx : src.length;
+    const body = src.slice(start, end);
+    const hasCode = body.split(/\r?\n/).some(line => {
+      const t = line.trim();
+      return t && !t.startsWith('//') && !t.startsWith('/*') && !t.startsWith('*') && !t.startsWith('*/');
+    });
+    if (!hasCode) throw new Error(`core.js: بخش ${h.n} («${h.title}») هیچ کدی ندارد (v4.18.4)`);
+  });
+}
+
+function testCoreJsDeclarationsPreserved() {
+  const src = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  const missingFns = CORE_JS_FUNCTIONS.filter(name => !new RegExp(`^(?:async\\s+)?function\\s+${name}\\s*\\(`, 'm').test(src));
+  if (missingFns.length) throw new Error(`core.js: این تابع‌های top-level در بازچینش گم شدند — ${missingFns.join('، ')} (v4.18.4)`);
+  const missingWin = CORE_JS_WINDOW_EXPORTS.filter(name => !new RegExp(`window\\.${name}\\s*=`).test(src));
+  if (missingWin.length) throw new Error(`core.js: این window exportها در بازچینش گم شدند — ${missingWin.join('، ')} (v4.18.4)`);
+  const missingState = CORE_JS_STATE_NAMES.filter(name => !new RegExp(`^(?:const|let|var)\\s+${name}\\b`, 'm').test(src));
+  if (missingState.length) throw new Error(`core.js: این متغیر/ثابت‌های top-level در بازچینش گم شدند — ${missingState.join('، ')} (v4.18.4)`);
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1188,7 +1246,9 @@ const tests = [
   ['ui.js: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.2)', testUiJsOrganized],
   ['ui.js: همهٔ ۷۲ تابع top-level بعد از بازچینش سر جایشان هستند', testUiJsFunctionsPreserved],
   ['ui.js: همهٔ window exportها بعد از بازچینش سر جایشان هستند', testUiJsWindowExportsPreserved],
-  ['ui.js: هر بلوک در بخش درست خودش است (۲۳ بخش — v4.18.3)', testUiJsBlocksInRightSections]
+  ['ui.js: هر بلوک در بخش درست خودش است (۲۳ بخش — v4.18.3)', testUiJsBlocksInRightSections],
+  ['core.js: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.4)', testCoreJsOrganized],
+  ['core.js: همهٔ تابع‌ها/window exportها/وضعیت سراسری بعد از بازچینش سر جایشان هستند', testCoreJsDeclarationsPreserved]
 ];
 
 let failed = 0;
