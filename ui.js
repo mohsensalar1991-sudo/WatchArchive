@@ -2136,6 +2136,8 @@ window.refreshItemData = async (id) => {
             
             if (item.imdbID) {
                 const findRes = await fetch(`https://api.themoviedb.org/3/find/${item.imdbID}?api_key=${appSettings.tmdbApiKey}&external_source=imdb_id`);
+                // 🔧 v4.16.5 (باگ ۵): خطای HTTP (۴۰۱/۴۲۹/۵xx) دیگر «یافت نشد» حساب نمی‌شود
+                if (!findRes.ok) throw new Error(`TMDB find failed: HTTP ${findRes.status}`);
                 const findData = await findRes.json();
                 
                 if (findData.movie_results && findData.movie_results.length > 0) tmdbId = findData.movie_results[0].id;
@@ -2143,6 +2145,8 @@ window.refreshItemData = async (id) => {
             } else {
                 // اگر شناسه نداشتیم، بر اساس نام و سال می‌گردیم (هوشمندی دکتر آرشیو)
                 const searchRes = await fetch(`https://api.themoviedb.org/3/search/${searchType}?api_key=${appSettings.tmdbApiKey}&query=${encodeURIComponent(item.title)}&year=${item.year}`);
+                // 🔧 v4.16.5 (باگ ۵): خطای HTTP (۴۰۱/۴۲۹/۵xx) دیگر «یافت نشد» حساب نمی‌شود
+                if (!searchRes.ok) throw new Error(`TMDB search failed: HTTP ${searchRes.status}`);
                 const searchData = await searchRes.json();
                 if (searchData.results && searchData.results.length > 0) {
                     tmdbId = searchData.results[0].id;
@@ -2157,6 +2161,8 @@ window.refreshItemData = async (id) => {
             const refreshTmdbId = tmdbId;
 
             const detailRes = await fetch(`https://api.themoviedb.org/3/${searchType}/${tmdbId}?api_key=${appSettings.tmdbApiKey}&append_to_response=credits,external_ids`);
+            // 🔧 v4.16.5 (باگ ۵): خطای HTTP (۴۰۱/۴۲۹/۵xx) دیگر «یافت نشد» حساب نمی‌شود
+            if (!detailRes.ok) throw new Error(`TMDB detail failed: HTTP ${detailRes.status}`);
             const data = await detailRes.json();
             
             if (appSettings.hybridMode && appSettings.apiKey) {
@@ -2194,7 +2200,8 @@ window.refreshItemData = async (id) => {
                 updates.tmdbId = refreshTmdbId;
             }
             
-            if (data.number_of_episodes) updates.totalEpisodes = data.number_of_episodes; 
+            if (data.number_of_seasons) updates.apiTotalSeasons = parseInt(data.number_of_seasons) || 0; // 🔧 v4.16.5 (باگ ۵): تعداد کل فصل‌ها هم مثل _applyTmdbDetails
+            if (data.number_of_episodes) updates.totalEpisodes = parseInt(data.number_of_episodes) || 0;
 
             if (data.credits && data.credits.crew) {
                 const dir = data.credits.crew.find(c => c.job === 'Director');
@@ -2211,8 +2218,11 @@ window.refreshItemData = async (id) => {
 
         } else {
             // منطق OMDb
-            let queryPart = item.imdbID ? `i=${item.imdbID}` : `t=${item.title}`;
+            // 🔧 v4.16.5 (باگ ۵): عنوان باید encode شود و سال هم فرستاده شود؛ خطای HTTP هم بررسی شود
+            let queryPart = item.imdbID ? `i=${item.imdbID}` : `t=${encodeURIComponent(item.title)}`;
+            if (!item.imdbID && item.year) queryPart += `&y=${encodeURIComponent(item.year)}`;
             const response = await fetch(`https://www.omdbapi.com/?${queryPart}&apikey=${appSettings.apiKey}`);
+            if (!response.ok) throw new Error(`OMDb failed: HTTP ${response.status}`);
             const data = await response.json();
 
             if (data.Response === "True") {
@@ -2221,14 +2231,16 @@ window.refreshItemData = async (id) => {
                 if (data.imdbRating && data.imdbRating !== 'N/A') {
                     updates.imdbRating = data.imdbRating;
                 }
-                updates.runtime = parseInt(data.Runtime) || 0;
-                updates.director = data.Director;
-                updates.actors = data.Actors;
+                // 🔧 v4.16.5 (باگ ۵): runtime/director/actors هم نباید با N/A/نامعتبر مقدار درست قبلی را پاک کنند
+                if (data.Runtime && data.Runtime !== 'N/A') {
+                    const rt = parseInt(data.Runtime);
+                    if (!isNaN(rt)) updates.runtime = rt;
+                }
+                if (data.Director && data.Director !== 'N/A') updates.director = data.Director;
+                if (data.Actors && data.Actors !== 'N/A') updates.actors = data.Actors;
                 
                 if(data.Poster && data.Poster !== 'N/A') {
                     updates.posterUrl = data.Poster.replace(/_S[XY]\d+.*\./, '.');
-                } else {
-                    updates.posterUrl = null;
                 }
 
                 if(data.imdbID) updates.imdbID = data.imdbID;

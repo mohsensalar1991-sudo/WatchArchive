@@ -494,6 +494,8 @@
 
 115. 🆕 **«شناسه پیدا نشد» در TMDB خطای پنل نیست (v4.16.4):** در `runBackgroundUpdate` (مسیر TMDB) وقتی عنوانی در TMDB پیدا نمی‌شود، عمداً `item.lastUpdated` ست و `logUpdate(..., 'failed', ['شناسه پیدا نشد'])` ثبت می‌شود و ۳۰ روز بعد دوباره امتحان می‌شود — این حالت عادی است. قبلاً یک `EB.capture(new Error('Could not resolve tmdbId'), ...)` هم صدا زده می‌شد که آن را به‌عنوان خطای دستی در پنل خطا و badge قرمز ثبت می‌کرد و برای یک حالت عادی badge را بی‌دلیل بالا می‌برد. الان حذف شده؛ خطاهای واقعی (شبکه/سرویس) در مسیرهای دیگر همچنان `EB.capture` می‌شوند و لاگ بروزرسانی «failed» باقی است.
 
+116. 🆕 **بروزرسانی دستی (`refreshItemData`) هم همان محافظ‌های آپدیت خودکار را دارد (v4.16.5):** در `ui.js` تابع `refreshItemData`: (الف) **بررسی `res.ok` در هر سه fetch TMDB و fetch و OMDb** — قبلاً وقتی TMDB کلید نامعتبر (۴۰۱) یا Rate Limit (۴۲۹) می‌داد، کد بدون خطا `data.results` را می‌خواند و پیام «در TMDB یافت نشد» (یا خطای عمومی) نشان می‌داد؛ حالا خطای HTTP با پیام دقیق (`TMDB find/search/detail failed: HTTP ${status}` / `OMDb failed: HTTP ${status}`) پرتاب می‌شود (همان بینش v4.9.0). (ب) **OMDb:** `encodeURIComponent(item.title)` + پارامتر `&y=${item.year}` وقتی شناسه نیست (عنوان با `&`/`#`/فارسی درست جستجو می‌شود). (پ) **محافظ `N/A` و `undefined`:** `runtime`/`director`/`actors` فقط وقتی مقادیر معتبرند جایگزین می‌شوند و `updates.posterUrl = null` حذف شد تا OMDb بدون پوستر، پوستر درست قبلی را پاک نکند. (ت) **`apiTotalSeasons`:** از `number_of_seasons` با `parseInt` (مثل `_applyTmdbDetails`) — با بروزرسانی دستی سریال، رادار فصل جدید کهنه نمی‌ماند. **قاعده:** هر مسیر واکشی اطلاعات (فرم، آپدیت خودکار، بروزرسانی دستی) باید همان سه محافظ را داشته باشد: `res.ok`، encode، و `N/A`.
+
 ---
 
 ## 5. Security Protocol
