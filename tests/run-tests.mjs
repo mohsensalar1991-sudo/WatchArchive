@@ -1017,7 +1017,7 @@ function testStyleCssOrganized() {
     if (h.n !== i + 1) throw new Error(`style.css: شمارهٔ بخش‌ها باید پیوسته ۱..${headers.length} باشد — بخش ${i + 1} شمارهٔ ${h.n} دارد (v4.18.1)`);
   });
   // ۳) فهرست مطالب (بلوک /* TOC ... TOC */) با سربرگ‌ها یکی باشد
-  const tocM = css.match(/\/\* TOC\n([\s\S]*?)\nTOC \*\//);
+  const tocM = css.match(/\/\* TOC\r?\n([\s\S]*?)\r?\nTOC \*\//);
   if (!tocM) throw new Error('style.css: فهرست مطالب (بلوک /* TOC ... TOC */) بالای فایل نیست (v4.18.1)');
   const toc = tocM[1].split('\n').map(l => l.trim()).filter(Boolean).map(l => {
     const mm = l.match(/^(\d+)\. (.+)$/);
