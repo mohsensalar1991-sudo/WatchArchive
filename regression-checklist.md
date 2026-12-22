@@ -4,6 +4,14 @@
 
 ---
 
+## 🟢 v4.18.6 — بازچینش index.html (۲۰ بخش + فهرست مطالب، فقط کامنت HTML و بدون تغییر کد)
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۶ تست PASS؛ قبل از بازچینش: تست ساختار index.html FAIL بود)
+- [ ] `index.html` در Edge/Chrome باز شود: هدر v4.18.6 را نشان دهد، هر تب و مودال مثل v4.18.5 باز/بسته شود
+- [ ] کنسول (F12) خطای تازه ندارد
+
+---
+
 ## 🟢 v4.18.5 — جابه‌جایی بلوک‌های کد core.js به بخش درستشان (بدون تغییر رفتار)
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۴ تست PASS؛ قبل از جابه‌جایی: تست جای بلوک‌ها FAIL بود)

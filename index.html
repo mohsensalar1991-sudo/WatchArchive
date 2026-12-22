@@ -1,4 +1,35 @@
-<!DOCTYPE html> <!-- APP_VERSION = 4.18.5 -->
+<!DOCTYPE html> <!-- APP_VERSION = 4.18.6 -->
+<!--
+================================================================
+WatchArchive — index.html
+ساختار فایل بر اساس بخش‌ها: هر بخش با کامنت «N. عنوان» بین ===== شروع می‌شود
+و در فهرست مطالب زیر آمده؛ بخش تازه فقط با همین قالب اضافه می‌شود.
+================================================================
+-->
+<!-- TOC
+1. سر و متادیتا (Head & meta)
+2. موتور Error Boundary درون‌خطی (Inline error boundary engine)
+3. آغاز body و یادآوری بک‌آپ (Body start & backup reminder)
+4. نوار ناوبری (Navbar)
+5. نوار تب‌ها (Tab bar)
+6. تب بازیگران (Actors tab)
+7. تب سطل آشغال (Trash tab)
+8. تب دیده‌شده‌ها (Watched tab)
+9. تب لیست تماشا (Watchlist tab)
+10. تب کالکشن‌ها (Collections tab)
+11. تب آمار (Stats tab)
+12. تب تنظیمات (Settings tab)
+13. دکمهٔ بازگشت به بالا (Back-to-top button)
+14. مودال ویرایش (Edit modal)
+15. مودال ثبت تماشا (Mark watched modal)
+16. مودال کالکشن و پیش‌نمایش (Collection & preview modals)
+17. مودال رندوم، لودینگ و تصویر (Random, loading & image modals)
+18. اسکریپت‌های برنامه (App scripts)
+19. نوار انتخاب گروهی و دکمهٔ شناور (Bulk bar & floating button)
+20. پنل Error Boundary (Error boundary panel)
+TOC -->
+
+<!-- ===== 1. سر و متادیتا (Head & meta) ===== -->
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="UTF-8">
@@ -13,6 +44,7 @@
     <link rel="stylesheet" href="style.css">        <!-- استایل اصلی -->
     
     <!-- ✅ Error Boundary Engine — باید قبل از هر اسکریپت دیگری لود شود -->
+<!-- ===== 2. موتور Error Boundary درون‌خطی (Inline error boundary engine) ===== -->
     <script>
     // ============================================================
     // 🛡️ ARCHIVE ERROR BOUNDARY v1.0
@@ -254,6 +286,7 @@
     })();
     </script>
 
+<!-- ===== 3. آغاز body و یادآوری بک‌آپ (Body start & backup reminder) ===== -->
     <script src="data/libs/dexie.js"></script>              <!-- دیتابیس -->
 </head>
 <body>
@@ -266,6 +299,7 @@
         <button type="button" class="backup-alert-close" onclick="dismissBackupAlert()" aria-label="بستن"><i class="fas fa-times"></i></button>
     </div>
 
+<!-- ===== 4. نوار ناوبری (Navbar) ===== -->
     <nav class="navbar">
 		<div class="brand"><i class="fas fa-video"></i> آرشیو شخصی <span class="app-version-badge" id="headerVersion">v...</span></div>
         <div class="global-search-wrapper">
@@ -294,6 +328,7 @@
     </nav>
 
 
+<!-- ===== 5. نوار تب‌ها (Tab bar) ===== -->
     <div class="container">
         <div class="tabs-container">
             <button class="tab-button active" data-tab="watched" id="tabBtn-watched"><i class="fas fa-check-circle"></i> آرشیو تماشا شده</button>
@@ -306,6 +341,7 @@
         </div>
 
 
+<!-- ===== 6. تب بازیگران (Actors tab) ===== -->
 <!-- TAB: ACTORS (ستاره‌های مورد علاقه) -->
 <div class="tab-content" id="actors">
     <div class="actors-tab-header">
@@ -386,6 +422,7 @@
     </div>
 </div>
 
+<!-- ===== 7. تب سطل آشغال (Trash tab) ===== -->
 <!-- TAB: TRASH -->
 <div class="tab-content" id="trash">
     <div class="tr-head">
@@ -400,6 +437,7 @@
     <div id="trashList" class="tr-grid"></div>
 </div>
 
+<!-- ===== 8. تب دیده‌شده‌ها (Watched tab) ===== -->
         <!-- TAB 1: WATCHED -->
         <div class="tab-content active" id="watched">
             <section class="input-section add-card">
@@ -573,6 +611,7 @@
             </main>
         </div>
         
+<!-- ===== 9. تب لیست تماشا (Watchlist tab) ===== -->
         <!-- TAB 2: WATCHLIST (Corrected) -->
         <div class="tab-content" id="watchlist">
             
@@ -697,6 +736,7 @@
             </main>
         </div>
 
+<!-- ===== 10. تب کالکشن‌ها (Collections tab) ===== -->
         <!-- TAB 3: COLLECTIONS -->
         <div class="tab-content" id="collections">
             <div class="input-section">
@@ -756,6 +796,7 @@
             </div>
         </div>
 
+<!-- ===== 11. تب آمار (Stats tab) ===== -->
         <!-- TAB 4: STATS -->
         <div class="tab-content" id="stats">
             <!-- 🔧 v4.5.0: این تب کاملاً توسط renderStats() ساخته می‌شه (ui.js).
@@ -764,6 +805,7 @@
                  هیچ‌وقت پر نمی‌شدن. -->
         </div>
 
+<!-- ===== 12. تب تنظیمات (Settings tab) ===== -->
         <!-- TAB 5: SETTINGS -->
         <div class="tab-content" id="settings">
             <!-- 🆕 v4.8.0: پنل تنظیمات — سلسله‌مراتبِ سه‌سطحی: بخش (.sp-section) ← گروه (.sp-group = عنوان + .sp-card) ← ردیف (.sp-row / .sp-block).
@@ -1137,8 +1179,10 @@
 
     </div>
     
+<!-- ===== 13. دکمهٔ بازگشت به بالا (Back-to-top button) ===== -->
     <button onclick="scrollToTop()" id="backToTopBtn" title="بازگشت به بالا"><i class="fas fa-arrow-up"></i></button>
     
+<!-- ===== 14. مودال ویرایش (Edit modal) ===== -->
     <div id="editModal" class="modal">
         <div class="modal-content md-edit">
             <div class="md-head">
@@ -1165,6 +1209,7 @@
         </div>
     </div>
 
+<!-- ===== 15. مودال ثبت تماشا (Mark watched modal) ===== -->
     <!-- NEW: Mark as Watched Modal (Polished) -->
     <div id="markWatchedModal" class="modal">
         <div class="modal-content md-small md-tone-success">
@@ -1188,6 +1233,7 @@
         </div>
     </div>
 
+<!-- ===== 16. مودال کالکشن و پیش‌نمایش (Collection & preview modals) ===== -->
     <div id="collectionModal" class="modal">
         <div class="modal-content md-small">
             <div class="md-head">
@@ -1216,6 +1262,7 @@
         </div>
     </div>
 
+<!-- ===== 17. مودال رندوم، لودینگ و تصویر (Random, loading & image modals) ===== -->
     <div id="randomModal" class="modal">
         <div class="modal-content rp-modal">
             <div class="md-head">
@@ -1237,6 +1284,7 @@
         <div id="fullImageCaption"></div>
     </div>
 
+<!-- ===== 18. اسکریپت‌های برنامه (App scripts) ===== -->
     <!-- core.js: دیتابیس، تنظیمات، API، منطق داده -->
     <script src="core.js"></script>
     <!-- ui.js: رندر کارت‌ها، چارت‌ها، تب‌ها، رابط کاربری -->
@@ -1244,6 +1292,7 @@
 	
 	    <!-- Random Picker Modal -->
 
+<!-- ===== 19. نوار انتخاب گروهی و دکمهٔ شناور (Bulk bar & floating button) ===== -->
     <!-- Bulk Action Floating Bar -->
     <div id="bulkActionBar" class="bulk-bar">
         <div class="bulk-info">
@@ -1261,6 +1310,7 @@
 </button>
 
 <!-- 🛡️ پنل «گزارش و خطاهای سیستم» (v4.9.0: بازطراحی هم‌سبک بقیه‌ی سایت) -->
+<!-- ===== 20. پنل Error Boundary (Error boundary panel) ===== -->
 <div id="ebPanel" class="eb-panel-overlay" style="display:none;">
     <div class="eb-panel" role="dialog" aria-label="گزارش و خطاهای سیستم">
         <div class="eb-head">
