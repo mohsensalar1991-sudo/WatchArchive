@@ -12,6 +12,8 @@
 // روی کد فعلی این تست‌ها باید FAIL شوند؛ بعد از v4.17.0 باید PASS شوند.
 // و برای v4.17.1 (باگ ۱۴): صف تماشا در بک‌آپ باید با نگاشت شناسهٔ آیتم‌ها برگردد
 // (جایگزینی: نگاشت کامل؛ ادغام: تکراری→موجود، تازه→جدید، بدون تکرار).
+// و برای v4.17.2 (باگ ۱۷): درخواست‌های TMDB بازیگر باید پشت‌سرهم با وقفهٔ ~۱ ثانیه باشند
+// (نه Promise.all موازی — بند ۵ منشور)؛ هر سه مسیر از fetchActorFullData مشترک استفاده می‌کنند.
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -207,6 +209,7 @@ function resetState() {
   fake.tables.updateLogs = [];
   fake.tables.settings = [];
   storageMap.delete('mediaArchiveSettings');
+  storageMap.delete('lastActorUpdateDate');
   fake.control.failMediaAddAt = Infinity;
   fake.control.mediaAddCalls = 0;
 }
@@ -443,6 +446,133 @@ async function testWatchQueueOldBackupMergeUntouched() {
   }
 }
 
+// ── تست‌ها (v4.17.2 — باگ ۱۷) ──────────────────────────────
+
+async function testActorBackgroundUpdateSequential() {
+  resetState();
+  run(`
+    appSettings.autoUpdate = true;
+    appSettings.tmdbApiKey = 'test-key';
+    actorsLibrary = [{ id: 1, tmdbId: 55, name: 'Actor A', filmography: [], lastRefreshed: '2000-01-01T00:00:00.000Z' }];
+    globalThis.__actorEvents = [];
+    globalThis.__stubWait = (ms) => new Promise(r => setTimeout(r, ms));
+    globalThis.fetchActorDetails = async (tmdbId, opts) => {
+      globalThis.__actorEvents.push({ ev: 'details-start', t: Date.now(), tmdbId, strict: !!(opts && opts.strict) });
+      await globalThis.__stubWait(20);
+      globalThis.__actorEvents.push({ ev: 'details-end', t: Date.now() });
+      return { photoUrl: 'p.jpg', gender: 'male', biography: 'bio', birthday: '1970-01-01', placeOfBirth: 'X', imdbId: 'nm1' };
+    };
+    globalThis.fetchActorFilmography = async (tmdbId) => {
+      globalThis.__actorEvents.push({ ev: 'film-start', t: Date.now(), tmdbId });
+      await globalThis.__stubWait(20);
+      globalThis.__actorEvents.push({ ev: 'film-end', t: Date.now() });
+      return [{ tmdbId: 9, mediaType: 'movie', title: 'M', character: 'C' }];
+    };
+  `);
+  try {
+    await sandbox.runActorBackgroundUpdate();
+    const evs = JSON.parse(run('JSON.stringify(globalThis.__actorEvents)'));
+    const names = evs.map(e => e.ev).join(',');
+    if (names !== 'details-start,details-end,film-start,film-end') {
+      throw new Error(`آپدیت خودکار بازیگر: درخواست‌ها باید پشت‌سرهم باشند (جزئیات → فیلموگرافی) — ترتیب: ${names} (باگ ۱۷)`);
+    }
+    const gap = evs[2].t - evs[1].t;
+    if (gap < 500) {
+      throw new Error(`آپدیت خودکار بازیگر: بین دو درخواست باید وقفهٔ ~۱ ثانیه باشد — فاصله ${gap}ms (باگ ۱۷)`);
+    }
+    if (evs[0].strict !== true) throw new Error(`آپدیت خودکار بازیگر: جزئیات باید strict باشد (خطا نبلعد) — strict=${evs[0].strict}`);
+    const act = JSON.parse(run('JSON.stringify({ filmo: actorsLibrary[0].filmography ? actorsLibrary[0].filmography.length : -1, photo: actorsLibrary[0].photoUrl })'));
+    if (act.filmo !== 1) throw new Error(`آپدیت خودکار بازیگر: فیلموگرافی باید ذخیره شود — ${act.filmo}`);
+    if (act.photo !== 'p.jpg') throw new Error(`آپدیت خودکار بازیگر: جزئیات باید ذخیره شود — photo=${act.photo}`);
+  } finally {
+    run(`appSettings.autoUpdate = false; appSettings.tmdbApiKey = '';
+      delete globalThis.fetchActorDetails; delete globalThis.fetchActorFilmography;
+      delete globalThis.__actorEvents; delete globalThis.__stubWait;`);
+    storageMap.delete('lastActorUpdateDate');
+  }
+}
+
+async function testFetchActorFullDataHelper() {
+  resetState();
+  run(`
+    globalThis.__actorEvents = [];
+    globalThis.__stubWait = (ms) => new Promise(r => setTimeout(r, ms));
+    globalThis.__detailsFail = false;
+    globalThis.fetchActorDetails = async (tmdbId, opts) => {
+      globalThis.__actorEvents.push({ ev: 'details-start', t: Date.now(), strict: !!(opts && opts.strict) });
+      await globalThis.__stubWait(5);
+      globalThis.__actorEvents.push({ ev: 'details-end', t: Date.now() });
+      if (globalThis.__detailsFail) {
+        if (opts && opts.strict) throw new Error('details boom');
+        return { photoUrl: '', gender: 'unknown', biography: '', birthday: '', placeOfBirth: '', imdbId: '' };
+      }
+      return { photoUrl: 'p2.jpg', gender: 'female', biography: '', birthday: '', placeOfBirth: '', imdbId: '' };
+    };
+    globalThis.fetchActorFilmography = async (tmdbId) => {
+      globalThis.__actorEvents.push({ ev: 'film-start', t: Date.now() });
+      await globalThis.__stubWait(5);
+      globalThis.__actorEvents.push({ ev: 'film-end', t: Date.now() });
+      return [];
+    };
+  `);
+  try {
+    if (typeof sandbox.fetchActorFullData !== 'function') {
+      throw new Error('تابع مشترک fetchActorFullData در core.js وجود ندارد (باگ ۱۷)');
+    }
+    const res = await sandbox.fetchActorFullData(77, { delayMs: 60 });
+    const evs = JSON.parse(run('JSON.stringify(globalThis.__actorEvents)'));
+    const names = evs.map(e => e.ev).join(',');
+    if (names !== 'details-start,details-end,film-start,film-end') {
+      throw new Error(`fetchActorFullData: درخواست‌ها باید پشت‌سرهم باشند — ${names} (باگ ۱۷)`);
+    }
+    const gap = evs[2].t - evs[1].t;
+    if (gap < 50) throw new Error(`fetchActorFullData: وقفهٔ delayMs رعایت نشد — ${gap}ms (باگ ۱۷)`);
+    if (!res || !res.details || res.details.photoUrl !== 'p2.jpg' || !Array.isArray(res.filmography)) {
+      throw new Error(`fetchActorFullData: باید { details, filmography } برگرداند — ${JSON.stringify(res)}`);
+    }
+
+    // strict: خطای جزئیات → درخواست فیلموگرافی اصلاً شلیک نشود
+    run(`globalThis.__actorEvents = []; globalThis.__detailsFail = true;`);
+    let rejected = false;
+    try { await sandbox.fetchActorFullData(77, { strict: true, delayMs: 1 }); } catch (e) { rejected = true; }
+    const evs2 = JSON.parse(run('JSON.stringify(globalThis.__actorEvents)'));
+    const names2 = evs2.map(e => e.ev).join(',');
+    if (!rejected) throw new Error('fetchActorFullData: در حالت strict خطای جزئیات باید پرتاب شود');
+    if (names2 !== 'details-start,details-end') {
+      throw new Error(`fetchActorFullData: در حالت strict بعد از خطای جزئیات، فیلموگرافی نباید درخواست شود — ${names2} (باگ ۱۷)`);
+    }
+
+    // غیر strict: خطای جزئیات بلعیده می‌شود ولی فیلموگرافی باز هم گرفته می‌شود
+    run(`globalThis.__actorEvents = []; globalThis.__detailsFail = true;`);
+    await sandbox.fetchActorFullData(77, { delayMs: 1 });
+    const evs3 = JSON.parse(run('JSON.stringify(globalThis.__actorEvents)'));
+    if (evs3.map(e => e.ev).join(',') !== 'details-start,details-end,film-start,film-end') {
+      throw new Error('fetchActorFullData: در حالت غیر strict، فیلموگرافی باید بعد از جزئیات گرفته شود');
+    }
+  } finally {
+    run(`delete globalThis.fetchActorDetails; delete globalThis.fetchActorFilmography;
+      delete globalThis.__actorEvents; delete globalThis.__stubWait; delete globalThis.__detailsFail;`);
+  }
+}
+
+function testActorPathsUseSharedHelper() {
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if (/Promise\.all\s*\(/.test(uiSrc)) {
+    throw new Error('ui.js: هنوز Promise.all دارد — هر سه مسیر بازیگر باید از fetchActorFullData (پشت‌سرهم) استفاده کنند (باگ ۱۷)');
+  }
+  const uiCalls = (uiSrc.match(/fetchActorFullData\s*\(/g) || []).length;
+  if (uiCalls !== 2) {
+    throw new Error(`ui.js: confirmAddActor و refreshActorData باید هر دو fetchActorFullData را صدا بزنند — الان ${uiCalls} فراخوانی (باگ ۱۷)`);
+  }
+  if (/Promise\.all\s*\(\s*\[\s*fetchActorDetails/.test(coreSrc)) {
+    throw new Error('core.js: runActorBackgroundUpdate هنوز Promise.all([fetchActorDetails, ...]) دارد (باگ ۱۷)');
+  }
+  const coreCalls = (coreSrc.match(/fetchActorFullData\s*\(/g) || []).length;
+  if (coreCalls < 2) {
+    throw new Error(`core.js: تعریف fetchActorFullData + فراخوانی در runActorBackgroundUpdate لازم است — الان ${coreCalls} (باگ ۱۷)`);
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -453,7 +583,10 @@ const tests = [
   ['ایمپورت: Merge موفق باید RAM=DB را نگه دارد', testMergeSuccessAddsAll],
   ['ایمپورت: صف تماشا در جایگزینی باید به شناسه‌های جدید نگاشت شود (باگ ۱۴)', testWatchQueueReplaceRemap],
   ['ایمپورت: صف تماشا در ادغام باید نگاشت و بدون تکرار اضافه شود (باگ ۱۴)', testWatchQueueMergeRemap],
-  ['ایمپورت: بک‌آپ قدیمی (بدون watchQueue) در ادغام صف فعلی را دست نمی‌زند', testWatchQueueOldBackupMergeUntouched]
+  ['ایمپورت: بک‌آپ قدیمی (بدون watchQueue) در ادغام صف فعلی را دست نمی‌زند', testWatchQueueOldBackupMergeUntouched],
+  ['بازیگر: آپدیت خودکار باید دو درخواست را پشت‌سرهم با وقفهٔ ~۱ ثانیه بفرستد (باگ ۱۷)', testActorBackgroundUpdateSequential],
+  ['بازیگر: fetchActorFullData — ترتیب، وقفه، strict و غیر strict (باگ ۱۷)', testFetchActorFullDataHelper],
+  ['بازیگر: هر سه مسیر از fetchActorFullData استفاده می‌کنند و Promise.all ندارند (باگ ۱۷)', testActorPathsUseSharedHelper]
 ];
 
 let failed = 0;
