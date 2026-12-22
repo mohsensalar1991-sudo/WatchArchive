@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.16.5';
+const APP_VERSION = '4.16.6';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -1117,7 +1117,8 @@ async function saveData(newItem = null, isEdit = false, skipRefresh = false) {
                     if (needsReorder) {
                         refreshCurrentTab();
                     } else {
-                        const newCard = _safeRenderItemCard(newItem, wasWatchlist);
+                        // 🔧 v4.16.6 (باگ ۶): در تب کالکشن، کارت بازسازی‌شده باید دکمهٔ «خارج کردن» را حفظ کند (isCollectionItem)
+                        const newCard = _safeRenderItemCard(newItem, wasWatchlist, activeTab === 'collections');
                         existingCard.replaceWith(newCard);
                     }
                     return; 
@@ -1161,6 +1162,8 @@ function refreshCurrentTab() {
         updateHealthStats();
     } else if (activeTab === 'actors') {
         renderActorsTab();
+    } else if (activeTab === 'trash') {
+        renderTrash(); // 🔧 v4.16.6 (باگ ۹): تب سطل آشغال هم پوشش داده شود (مثلاً بعد از ایمپورت)
     }
 }
 

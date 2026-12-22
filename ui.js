@@ -107,7 +107,7 @@ function buildGenreTagsHtml(genres, opts = {}) {
         if (clickable) styleBits.push('cursor:pointer;');
         if (fontSize) styleBits.push(`font-size:${fontSize};`);
         const styleAttr = styleBits.length ? ` style="${styleBits.join(' ')}"` : '';
-        const actionAttr = clickable ? ` data-action="filter-genre" data-value="${engGenre}"` : '';
+        const actionAttr = clickable ? ` data-action="filter-genre" data-value="${escapeHtml(engGenre)}"` : '';
         return `<span class="genre-tag"${styleAttr}${actionAttr}>${escapeHtml(persianName)}</span>`;
     }).join('');
 }
