@@ -125,6 +125,7 @@
                         try { return JSON.stringify(a); } catch (e) { return String(a); }
                     }).join(' ').slice(0, 500);
                     if (!msg.trim()) return;
+                    if (msg.startsWith('[EB]')) return; // 🆕 v4.16.3: لاگ‌های خود موتور از قبل با _record ثبت شده‌اند — پل دوباره ثبتشان نکند (خطای runtime/promise دو بار ثبت می‌شد)
                     const now = Date.now();
                     if (msg === _lastBridge.msg && now - _lastBridge.t < 1000) return;
                     _lastBridge = { msg, t: now };
