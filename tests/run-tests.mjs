@@ -956,6 +956,45 @@ function testHeaderBombLastOnLeft() {
   }
 }
 
+// ── تست‌ها (v4.18.0 — تکمیل یکپارچه‌سازی) ───────────────────
+
+function testNoStaticInlineStylesInHtml() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  for (const cls of ['form-row--split', 'collections-nav-search', 'collections-filter-search', 'actors-title-icon', 'actors-search-icon', 'actors-empty-icon', 'actors-empty-hint']) {
+    if (!html.includes(cls)) throw new Error(`index.html: کلاس ${cls} باید جای inline-style استاتیک را بگیرد (v4.18.0)`);
+    if (!css.includes('.' + cls)) throw new Error(`style.css: قاعدهٔ کلاس .${cls} لازم است (v4.18.0)`);
+  }
+  const matches = html.match(/style="[^"]*"/g) || [];
+  const bad = matches.filter(s => !/^style="display:\s*(none|block);?"$/.test(s));
+  if (bad.length) {
+    throw new Error(`index.html: هنوز inline-style استاتیک مانده (باید فقط display:none/display:block اولیه باشد) — ${JSON.stringify(bad)} (v4.18.0)`);
+  }
+}
+
+function testOverlayEngineCoversLoadingAndLock() {
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const coreNow = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  if (!/loadingOverlay:\s*\{\s*display:\s*'flex',\s*closeOnBackdrop:\s*false\s*\}/.test(uiSrc)) {
+    throw new Error("ui.js: loadingOverlay باید در OVERLAY_CONFIG باشد (display:'flex'، closeOnBackdrop:false) (v4.18.0)");
+  }
+  if (!/uiLockOverlay:\s*\{\s*display:\s*'flex',\s*closeOnBackdrop:\s*false\s*\}/.test(uiSrc)) {
+    throw new Error("ui.js: uiLockOverlay باید در OVERLAY_CONFIG باشد (display:'flex'، closeOnBackdrop:false) (v4.18.0)");
+  }
+  if (uiSrc.includes("getElementById('loadingOverlay').style.display") || coreNow.includes("getElementById('loadingOverlay').style.display")) {
+    throw new Error('loadingOverlay دیگر نباید مستقیم style.display داشته باشد — از openOverlay/closeOverlay استفاده کن (v4.18.0)');
+  }
+  if (!coreNow.includes("openOverlay('loadingOverlay')") || !coreNow.includes("closeOverlay('loadingOverlay')")) {
+    throw new Error('core.js: executeImport باید loadingOverlay را با openOverlay/closeOverlay باز/بسته کند (v4.18.0)');
+  }
+  if (!uiSrc.includes("openOverlay('loadingOverlay')") || !uiSrc.includes("closeOverlay('loadingOverlay')")) {
+    throw new Error('ui.js: refreshItemData باید loadingOverlay را با openOverlay/closeOverlay باز/بسته کند (v4.18.0)');
+  }
+  if (!coreNow.includes("openOverlay('uiLockOverlay')") || !coreNow.includes("closeOverlay('uiLockOverlay')")) {
+    throw new Error('core.js: lockUI/unlockUI باید uiLockOverlay را با openOverlay/closeOverlay مدیریت کنند (v4.18.0)');
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -981,7 +1020,9 @@ const tests = [
   ['poster_app.py: throttle آپدیت‌های پیشرفت/وضعیت (با force برای ۱۰۰ نهایی)', testPosterAppProgressThrottle],
   ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay],
   ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired],
-  ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft]
+  ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft],
+  ['یکپارچه‌سازی: هیچ inline-style استاتیک در index.html نمانده (کلاس‌ها در style.css)', testNoStaticInlineStylesInHtml],
+  ['یکپارچه‌سازی: loadingOverlay/uiLockOverlay هم در موتور overlay (openOverlay/closeOverlay)', testOverlayEngineCoversLoadingAndLock]
 ];
 
 let failed = 0;
