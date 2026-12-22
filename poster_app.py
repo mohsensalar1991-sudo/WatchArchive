@@ -1,10 +1,11 @@
-# APP_VERSION = 4.17.3
+# APP_VERSION = 4.17.4
 import os
 import io
 import json
 import threading
 import re
 import hashlib
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 
@@ -180,14 +181,29 @@ class PosterDownloaderApp:
             self.log_text.config(state="disabled")
         self.root.after(0, _do_log)
 
-    def _set_progress(self, value):
+    def _ui_update_due(self, attr, min_interval=0.1):
+        # 🔧 v4.17.4 (نکتهٔ ۵ ممیزی): throttle آپدیت‌های UI — در آرشیوهای بزرگ برای هر آیتم یک
+        # callback بعدی after(0) ساخته نمی‌شود (حداکثر هر ۱۰۰ms)؛ صف رویداد Tk شلوغ نمی‌شود.
+        now = time.monotonic()
+        if now - getattr(self, attr, 0.0) < min_interval:
+            return False
+        setattr(self, attr, now)
+        return True
+
+    def _set_progress(self, value, force=False):
         # 🔧 Fix (Thread-Safety Bug): DoubleVar.set() هم مثل بقیه‌ی اشیای Tkinter باید
         # روی Main Thread اجرا شود، نه از داخل Thread پس‌زمینه‌ی دانلود.
+        # 🔧 v4.17.4: throttle — و force=True برای آپدیت نهایی ۱۰۰ (ممکن است در فاصلهٔ throttle بیفتد)
+        if not force and not self._ui_update_due('_last_progress_ts'):
+            return
         self.root.after(0, lambda: self.progress_var.set(value))
 
     def _set_status(self, text, **kwargs):
         # 🔧 Fix (Thread-Safety Bug): همان دلیل _set_progress — Label.config باید روی
         # Main Thread اجرا شود.
+        # 🔧 v4.17.4 (نکتهٔ ۵): throttle — هر ۱۰۰ms (نه برای هر آیتم)
+        if not self._ui_update_due('_last_status_ts'):
+            return
         self.root.after(0, lambda: self.lbl_status.config(text=text, **kwargs))
 
     def browse_file(self):
@@ -533,7 +549,7 @@ class PosterDownloaderApp:
                 self.log(f"💾 فضای آزاد شده: {stats['opt_saved'] / 1024 / 1024:.1f} مگابایت")
 
         # === گزارش نهایی ===
-        self._set_progress(100)
+        self._set_progress(100, force=True)
         self.log("\n" + "=" * 50 + "\n✅ پایان عملیات\n" + "=" * 50)
         if opts['download_movies']: self.log(f"🎬 فیلم‌ها: ✅{stats['md']} | ⏭️{stats['ms']} | ❌{stats['me']}")
         if opts['download_actors']:

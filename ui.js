@@ -1,4 +1,4 @@
-// APP_VERSION = 4.17.3 //
+// APP_VERSION = 4.17.4 //
 
 // ===============================
 // 🆕 Shared Card-Building Helpers (Phase 2 — یکپارچه‌سازی منطق تکراری)
@@ -64,10 +64,10 @@ function buildPosterHtml(item, opts = {}) {
  */
 function buildImdbBadgeHtml(item, opts = {}) {
     const { fontSize = '' } = opts;
-    const hasRating = item.imdbRating !== null && item.imdbRating !== undefined && item.imdbRating !== '' && item.imdbRating !== 'N/A';
-    if (!hasRating) return '';
+    // 🔧 v4.17.4 (نکتهٔ ۱۰ ممیزی): شرط چهارگانه از هلپر مشترک core.js (همان شرط رادارها هم از آن استفاده می‌کند)
+    if (!hasImdbRating(item)) return '';
     const link = escapeHtml(sanitizeUrl(item.imdbLink));
-    const ratingText = escapeHtml(String(item.imdbRating));
+    const ratingText = escapeHtml(imdbRatingText(item));
     const styleAttr = fontSize ? ` style="font-size:${fontSize};"` : '';
     // 🔧 v4.17.3 (باگ ۱۵): اگر imdbLink خالی/N/A باشد (مثلاً آیتم TMDB بدون external_ids.imdb_id)،
     // به‌جای <a href=""> (کلیک → تب خالی/آدرس خود برنامه) یک <span> بدون لینک برمی‌گردانیم —
@@ -1655,6 +1655,23 @@ function closeOverlay(id) {
     if (!el) return;
     el.style.display = 'none';
 }
+
+// 🔧 v4.17.4 (نکتهٔ ۱۲ ممیزی): Escape بالاترین overlay باز را می‌بندد (قبلاً فقط imageModal بسته می‌شد).
+// ترتیب بر اساس z-indexهای style.css: ebPanel (--z-panel) ← imageModal (--z-image-viewer) ← بقیه (--z-modal).
+// اگر پنجرهٔ پیام/تأیید باز باشد (message-overlay)، خودش Esc را دارد (_msgWire) — لایهٔ زیرین دست نمی‌خورد.
+function closeTopOverlay() {
+    if (document.querySelector('.message-overlay')) return false;
+    const order = ['ebPanel', 'imageModal', 'itemPreviewModal', 'randomModal', 'collectionModal', 'markWatchedModal', 'editModal'];
+    for (const id of order) {
+        const el = document.getElementById(id);
+        const shown = (OVERLAY_CONFIG[id] && OVERLAY_CONFIG[id].display) || 'block';
+        if (el && el.style.display === shown) {
+            closeOverlay(id);
+            return true;
+        }
+    }
+    return false;
+}
 document.getElementById('editForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = parseInt(document.getElementById('editId').value);
@@ -2294,8 +2311,8 @@ window.closeImageModal = () => {
 };
 
 document.addEventListener('keydown', function(event) {
-    if (event.key === "Escape") {
-        closeImageModal();
+    if (event.key === "Escape" && !event.defaultPrevented) {
+        closeTopOverlay();
     }
 });
 
@@ -3094,7 +3111,7 @@ function renderWatchlistBests(watchlistItems) {
             <div class="ns-content">
                 <div class="ns-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
                 <div class="ns-badge-container ns-badge--imdb">
-                    <i class="fas fa-star"></i> IMDb: ${escapeHtml(String(item.imdbRating ?? '---'))}
+                    <i class="fas fa-star"></i> IMDb: ${escapeHtml(imdbRatingText(item))}
                 </div>
                 <div class="ns-actions">
                     <!-- 🔧 Fix#14: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹) -->
@@ -3181,7 +3198,7 @@ function renderWatchQueue() {
                      و از نظر ظاهری نامرتب به‌نظر می‌رسیدن. -->
                 <div class="ns-row">
                     <div class="ns-badge-container ns-badge--imdb">
-                        <i class="fas fa-star"></i> IMDb: ${escapeHtml(String(item.imdbRating ?? '---'))}
+                        <i class="fas fa-star"></i> IMDb: ${escapeHtml(imdbRatingText(item))}
                     </div>
                     <div class="queue-actions">
                         <button type="button" class="act act--sm" data-action="queue-pin-top" data-id="${item.id}" title="پین به بالا" aria-label="پین به بالا" ${index === 0 ? 'disabled' : ''}><i class="fas fa-angle-double-up"></i></button>

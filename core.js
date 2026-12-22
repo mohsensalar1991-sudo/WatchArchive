@@ -1,7 +1,7 @@
 // === تنظیمات دیتابیس و متغیرهای جهانی ===
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
-const APP_VERSION = '4.17.3';
+const APP_VERSION = '4.17.4';
 const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
@@ -540,6 +540,16 @@ function sanitizeUrl(url) {
     return cleanUrl;
 }
 
+// 🔧 v4.17.4 (نکتهٔ ۱۰ ممیزی): شرط چهارگانهٔ Zero Display Rule برای امتیاز IMDb — یک منبع حقیقت
+// برای کارت (buildImdbBadgeHtml) و رادارها؛ ۰ معتبر است و ''/N/A/null = «ندارد».
+function hasImdbRating(item) {
+    const r = item && item.imdbRating;
+    return r !== null && r !== undefined && r !== '' && r !== 'N/A';
+}
+function imdbRatingText(item) {
+    return hasImdbRating(item) ? String(item.imdbRating) : '---';
+}
+
 // === تابع کمکی سراسری: Debounce (مطابق مانیفیست اصل ۴) ===
 // جلوگیری از اجرای مکرر یک تابع در بازه زمانی مشخص
 function debounce(fn, delay = 300) {
@@ -916,8 +926,11 @@ window.saveAppearanceSettings = () => {
 };
 
 window.saveBehaviorSettings = () => {
+    // 🔧 v4.17.4 (نکتهٔ ۲ ممیزی): قبلاً saveDisplaySettings را صدا می‌زد — اعتبارسنجی فیلدهای نمایشی
+    // و toast «تنظیمات نمایشی ذخیره شد» می‌آمد (و اگر فیلد نمایشی نامعتبر بود، این ذخیره هم بی‌صدا رد می‌شد).
     appSettings.defaultTab = document.getElementById('settingDefaultTab').value;
-    saveDisplaySettings(); 
+    saveSettingsToStorage();
+    showToast('تنظیمات رفتاری ذخیره شد.', { type: 'success' });
 };
 
 window.saveApiKeys = () => {
@@ -1994,6 +2007,9 @@ window.exportData = async () => {
 window.importData = (input) => {
     const file = input.files[0];
     if (!file) return;
+    // 🔧 v4.17.4 (نکتهٔ ۳ ممیزی): ریست input.value تا انتخاب دوبارهٔ همان فایل هم رویداد change بدهد
+    // (همان الگوی spSettingsImportFile در ui.js — بعد از نگه‌داشتن ارجاعِ file، پاک‌کردن value امن است)
+    input.value = '';
     const reader = new FileReader();
     
     reader.onload = async (e) => {
