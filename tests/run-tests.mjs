@@ -1214,6 +1214,56 @@ function testCoreJsDeclarationsPreserved() {
   if (missingState.length) throw new Error(`core.js: این متغیر/ثابت‌های top-level در بازچینش گم شدند — ${missingState.join('، ')} (v4.18.4)`);
 }
 
+// ── تست‌ها (v4.18.5 — مرتب‌کردن بلوک‌های کد core.js) ──────────
+
+function testCoreJsBlocksInRightSections() {
+  const src = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  const headerRe = /^\/\/ ===== (\d+)\. (.+?) =====\s*$/gm;
+  const marks = [];
+  let m;
+  while ((m = headerRe.exec(src))) marks.push({ n: parseInt(m[1], 10), idx: m.index });
+  if (marks.length < 25) throw new Error(`core.js: برای تست جای بلوک‌ها باید ۲۵ سربرگ بخش باشد — الان ${marks.length} (v4.18.5)`);
+  const sectionOf = (idx) => {
+    let s = 0;
+    for (const h of marks) { if (h.idx < idx) s = h.n; else break; }
+    return s;
+  };
+  const mustBeIn = [
+    ['const DB_NAME = ', 1],
+    ['function fmtDate(value, opts) {', 2],
+    ['const SETTINGS_SCHEMA = {', 3],
+    ['let currentSortMethod = ', 4],
+    ['const WINDOWING_ENABLED = true;', 5],
+    ['const genreMap = {', 6],
+    ['const allGenres = Object.keys(genreMap).sort', 6],
+    ['function showToast(message, options = {}) {', 7],
+    ['const _MSG_TONES = {', 8],
+    ['function _initErrorBoundary() {', 9],
+    ['function lockUI(message = ', 10],
+    ['function hexToRgba(hex, alpha) {', 11],
+    ["document.addEventListener('DOMContentLoaded'", 12],
+    ['function loadSettings() {', 13],
+    ['async function loadData() {', 14],
+    ['function getSearchMatchScore(item, normTerm) {', 15],
+    ['window.checkDuplicateSimple = async () => {', 16],
+    ['async function fetchMetadata() {', 17],
+    ["const form = document.getElementById('entryForm');", 18],
+    ['function setupInfiniteScroll() {', 19],
+    ['window.exportData = async () => {', 20],
+    ['async function _tmdbFallbackSearch(item) {', 21],
+    ['const ACTOR_POLITE_DELAY_MS = 1000;', 22],
+    ['function sortLibrary() {', 23],
+    ['function syncAppVersionToHeader() {', 24],
+    ['window.collectionSortMode = ', 25]
+  ];
+  for (const [needle, want] of mustBeIn) {
+    const idx = src.indexOf(needle);
+    if (idx === -1) throw new Error(`core.js: «${needle}» پیدا نشد (v4.18.5)`);
+    const got = sectionOf(idx);
+    if (got !== want) throw new Error(`core.js: «${needle}» باید در بخش ${want} باشد — الان در بخش ${got} است (v4.18.5)`);
+  }
+}
+
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1248,7 +1298,8 @@ const tests = [
   ['ui.js: همهٔ window exportها بعد از بازچینش سر جایشان هستند', testUiJsWindowExportsPreserved],
   ['ui.js: هر بلوک در بخش درست خودش است (۲۳ بخش — v4.18.3)', testUiJsBlocksInRightSections],
   ['core.js: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.4)', testCoreJsOrganized],
-  ['core.js: همهٔ تابع‌ها/window exportها/وضعیت سراسری بعد از بازچینش سر جایشان هستند', testCoreJsDeclarationsPreserved]
+  ['core.js: همهٔ تابع‌ها/window exportها/وضعیت سراسری بعد از بازچینش سر جایشان هستند', testCoreJsDeclarationsPreserved],
+  ['core.js: هر بلوک در بخش درست خودش است (۲۵ بخش — v4.18.5)', testCoreJsBlocksInRightSections]
 ];
 
 let failed = 0;
