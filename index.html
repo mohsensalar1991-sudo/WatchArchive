@@ -1,4 +1,4 @@
-<!DOCTYPE html> <!-- APP_VERSION = 4.17.5 -->
+<!DOCTYPE html> <!-- APP_VERSION = 4.17.6 -->
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="UTF-8">
@@ -284,10 +284,12 @@
                 <span id="eb-badge" class="eb-badge" style="display:none;">0</span>
             </button>
             <div class="divider"></div>
-            <button type="button" onclick="clearAllData()" class="act act--danger act--accent" title="پاک کردن کل دیتابیس" aria-label="پاک کردن کل دیتابیس"><i class="fas fa-bomb"></i></button>
             <button type="button" onclick="exportData()" class="act" title="دانلود فایل پشتیبان" aria-label="دانلود فایل پشتیبان"><i class="fas fa-download"></i></button>
             <button type="button" onclick="document.getElementById('importFile').click()" class="act" title="بازگردانی فایل پشتیبان" aria-label="بازگردانی فایل پشتیبان"><i class="fas fa-upload"></i></button>
             <input type="file" id="importFile" hidden onchange="importData(this)">
+            <div class="divider"></div>
+            <!-- 🔧 v4.17.6 (درخواست محسن): دکمهٔ مخرب «پاک کردن کل دیتابیس» جدا با divider، آخرِ سمت چپ هدر (بعد از جفت بک‌آپ/بازگردانی) -->
+            <button type="button" onclick="clearAllData()" class="act act--danger act--accent" title="پاک کردن کل دیتابیس" aria-label="پاک کردن کل دیتابیس"><i class="fas fa-bomb"></i></button>
         </div>
     </nav>
 
