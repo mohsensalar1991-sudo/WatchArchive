@@ -4,6 +4,14 @@
 
 ---
 
+## 🟢 v4.18.9 — حذف کد مرده: hexToRgba
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۴۰ تست PASS؛ قبل از حذف: تست hexToRgba FAIL بود)
+- [ ] اپ مثل قبل باز شود و همهٔ تب‌ها (به‌ویژه آمار و مودال‌ها) بدون خطا کار کنند
+- [ ] کنسول (F12) خطای تازه ندارد
+
+---
+
 ## 🟢 v4.18.8 — بازچینش tests/run-tests.mjs (۲۰ بخش + فهرست مطالب، فقط کامنت و بدون تغییر کد تست‌ها)
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۳۹ تست PASS؛ قبل از بازچینش: تست ساختار خود فایل تست FAIL بود)
