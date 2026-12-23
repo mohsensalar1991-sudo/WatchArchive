@@ -108,9 +108,6 @@ class PosterDownloaderApp:
         self.clean_orphans = tk.BooleanVar(value=False)
         self.optimize_posters = tk.BooleanVar(value=False)
 
-        self.create_widgets()
-        self._sync_actor_children()
-
         self.dnd_ready = False
         if DND_INSTALLED and hasattr(self.root, "drop_target_register"):
             try:
@@ -119,6 +116,9 @@ class PosterDownloaderApp:
                 self.dnd_ready = True
             except Exception:
                 self.dnd_ready = False
+
+        self.create_widgets()
+        self._sync_actor_children()
 
         if not REQUESTS_INSTALLED:
             messagebox.showerror("خطای مهم", "کتابخانه 'requests' نصب نیست!")

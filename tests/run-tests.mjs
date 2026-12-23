@@ -1058,6 +1058,11 @@ function testPosterAppModernLayout() {
   }
   if (py.includes('#f0f0f0')) throw new Error('poster_app.py: رنگ قدیمی #f0f0f0 باید حذف شده باشد (v4.19.0)');
   if (!/UI_THEME\s*=\s*\{/.test(py)) throw new Error('poster_app.py: UI_THEME باید تعریف شود (v4.19.0)');
+  const dndInitIdx = py.indexOf('self.dnd_ready = False');
+  const widgetsInitIdx = py.indexOf('self.create_widgets()');
+  if (dndInitIdx === -1 || widgetsInitIdx === -1 || dndInitIdx > widgetsInitIdx) {
+    throw new Error('poster_app.py: self.dnd_ready باید قبل از create_widgets مقداردهی شود (v4.19.0)');
+  }
 }
 
 function testEscapeClosesTopOverlay() {
