@@ -26,7 +26,8 @@
 // 18. تست‌های v4.18.6 — مرتب‌سازی index.html (v4.18.6 tests)
 // 19. تست‌های v4.18.7 — مرتب‌سازی poster_app.py (v4.18.7 tests)
 // 20. تست‌های v4.18.9 — حذف کد مرده hexToRgba (Dead code removal)
-// 21. اجرای تست‌ها و خلاصه (Run & summary)
+// 21. تست‌های v4.18.10 — سرعت تب بازیگران (Actors tab performance)
+// 22. اجرای تست‌ها و خلاصه (Run & summary)
 // TOC
 
 // ===== 1. سربرگ و ورودی‌ها (Header & imports) =====
@@ -1473,7 +1474,64 @@ function testHexToRgbaRemoved() {
   }
 }
 
-// ===== 21. اجرای تست‌ها و خلاصه (Run & summary) =====
+// ===== 21. تست‌های v4.18.10 — سرعت تب بازیگران (Actors tab performance) =====
+// ── تست‌ها (v4.18.10 — سرعت تب بازیگران) ───────────────────────
+
+function testActorsTabLibraryIndex() {
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if (!/^function _buildLibraryMatchIndex\(\)/m.test(uiSrc)) throw new Error('ui.js: تابع _buildLibraryMatchIndex پیدا نشد (v4.18.10)');
+  if (!/^function _findLibraryMatch\(film, index, normTitle\)/m.test(uiSrc)) throw new Error('ui.js: تابع _findLibraryMatch پیدا نشد (v4.18.10)');
+  if (!/const libIndex = _buildLibraryMatchIndex\(\);/.test(uiSrc)) throw new Error('ui.js: renderActorsTab باید ایندکس کتابخانه را یک‌بار بسازد (v4.18.10)');
+  if (!/renderActorCard\(actor, libIndex\)/.test(uiSrc)) throw new Error('ui.js: renderActorCard باید ایندکس را از renderActorsTab بگیرد (v4.18.10)');
+  const cardStart = uiSrc.indexOf('function renderActorCard(');
+  const cardEnd = cardStart === -1 ? -1 : uiSrc.indexOf('\n}\n', cardStart);
+  if (cardStart === -1 || cardEnd === -1) throw new Error('ui.js: تابع renderActorCard پیدا نشد (v4.18.10)');
+  const cardSrc = uiSrc.slice(cardStart, cardEnd);
+  if (/mediaLibrary\.filter\(/.test(cardSrc)) throw new Error('ui.js: renderActorCard دیگر نباید برای هر کارت mediaLibrary.filter جدا بسازد (v4.18.10)');
+  if (!/_findLibraryMatch\(film, matchIndex, normTitle\)/.test(cardSrc)) throw new Error('ui.js: renderActorCard باید از _findLibraryMatch استفاده کند (v4.18.10)');
+  const tabStart = uiSrc.indexOf('function renderActorsTab(');
+  const tabEnd = tabStart === -1 ? -1 : uiSrc.indexOf('\n}\n', tabStart);
+  if (tabStart === -1 || tabEnd === -1) throw new Error('ui.js: تابع renderActorsTab پیدا نشد (v4.18.10)');
+  const tabSrc = uiSrc.slice(tabStart, tabEnd);
+  if (/const activeLibrary = mediaLibrary\.filter/.test(tabSrc)) throw new Error('ui.js: مرتب‌سازی محلی نباید activeLibrary جدا بسازد — باید از ایندکس مشترک استفاده کند (v4.18.10)');
+}
+
+function testActorsTabMatchIndexBehavior() {
+  resetState();
+  run(`mediaLibrary = [
+    { id: 1, title: 'Film A', year: 2000, tmdbId: 111, imdbID: 'tt001', status: 'watched', isTrashed: false },
+    { id: 2, title: 'Film B', year: 2001, imdbID: 'tt002', status: 'watchlist', isTrashed: false },
+    { id: 3, title: 'Film C', year: 2002, imdbID: 'tt003', status: 'watched', isTrashed: true }
+  ];`);
+  run(extractUiFunction('_buildLibraryMatchIndex'));
+  run(extractUiFunction('_findLibraryMatch'));
+  run('globalThis.__idx = _buildLibraryMatchIndex();');
+  const byTmdb = run(`(function(){ const f = _findLibraryMatch({ title: 'X', tmdbId: 111, year: 1999 }, __idx, normalizeString('X')); return f ? f.id : 0; })()`);
+  if (byTmdb !== 1) throw new Error(`_findLibraryMatch: تطبیق با tmdbId باید آیتم ۱ را بدهد — الان ${byTmdb} (v4.18.10)`);
+  const byImdb = run(`(function(){ const f = _findLibraryMatch({ title: 'Y', imdbId: 'tt002', year: 1990 }, __idx, normalizeString('Y')); return f ? f.id : 0; })()`);
+  if (byImdb !== 2) throw new Error(`_findLibraryMatch: تطبیق با imdbId باید آیتم ۲ را بدهد — الان ${byImdb} (v4.18.10)`);
+  const byTitle = run(`(function(){ const f = _findLibraryMatch({ title: 'film a', year: 2001 }, __idx, normalizeString('Film A')); return f ? f.id : 0; })()`);
+  if (byTitle !== 1) throw new Error(`_findLibraryMatch: تطبیق با عنوان+سال (تلرانس ۱ سال) باید آیتم ۱ را بدهد — الان ${byTitle} (v4.18.10)`);
+  const trashed = run(`(function(){ const f = _findLibraryMatch({ title: 'Film C', imdbId: 'tt003' }, __idx, normalizeString('Film C')); return f ? f.id : 0; })()`);
+  if (trashed !== 0) throw new Error(`_findLibraryMatch: آیتم سطل آشغال نباید تطبیق شود — الان ${trashed} (v4.18.10)`);
+  run('delete globalThis.__idx;');
+}
+
+function testActorsTabLazyCss() {
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  const cardRule = css.match(/\.actor-card\s*\{[^}]*\}/);
+  if (!cardRule || !/content-visibility:\s*auto/.test(cardRule[0])) throw new Error('style.css: .actor-card باید content-visibility: auto داشته باشد (v4.18.10)');
+  if (!/contain-intrinsic-size/.test(cardRule[0])) throw new Error('style.css: .actor-card باید contain-intrinsic-size داشته باشد (v4.18.10)');
+  const filmRule = css.match(/\.actor-film-item\s*\{[^}]*\}/);
+  if (!filmRule || !/content-visibility:\s*auto/.test(filmRule[0])) throw new Error('style.css: .actor-film-item باید content-visibility: auto داشته باشد (v4.18.10)');
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const photoIdx = uiSrc.indexOf('class="actor-photo"');
+  if (photoIdx === -1) throw new Error('ui.js: قالب عکس بازیگر (class="actor-photo") پیدا نشد (v4.18.10)');
+  const photoSnippet = uiSrc.slice(photoIdx, photoIdx + 420);
+  if (!/loading="lazy"/.test(photoSnippet)) throw new Error('ui.js: عکس پروفایل بازیگر باید loading="lazy" داشته باشد (v4.18.10)');
+}
+
+// ===== 22. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1515,7 +1573,10 @@ const tests = [
   ['poster_app.py: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.7)', testPosterPyOrganized],
   ['poster_app.py: کلاس/متدها/پرچم‌ها بعد از بازچینش سر جایشان هستند', testPosterPyDeclarationsPreserved],
   ['tests/run-tests.mjs: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.8)', testRunTestsFileOrganized],
-  ['کد مرده: hexToRgba از core.js حذف شده و هیچ‌جا استفاده نمی‌شود (v4.18.9)', testHexToRgbaRemoved]
+  ['کد مرده: hexToRgba از core.js حذف شده و هیچ‌جا استفاده نمی‌شود (v4.18.9)', testHexToRgbaRemoved],
+  ['تب بازیگران: ایندکس مشترک کتابخانه (renderActorCard دیگر mediaLibrary.filter جدا نمی‌سازد) — v4.18.10', testActorsTabLibraryIndex],
+  ['تب بازیگران: _findLibraryMatch — tmdbId/imdbId/عنوان+سال/سطل آشغال (v4.18.10)', testActorsTabMatchIndexBehavior],
+  ['تب بازیگران: content-visibility + contain-intrinsic-size + عکس lazy (v4.18.10)', testActorsTabLazyCss]
 ];
 
 let failed = 0;
