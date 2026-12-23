@@ -28,7 +28,7 @@ import re
 import hashlib
 import time
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
 
 APP_VERSION = "4.19.0"
 APP_BUILD_DATE = "2026-12-23"
@@ -121,16 +121,17 @@ class PosterDownloaderApp:
         self._sync_actor_children()
 
         if not REQUESTS_INSTALLED:
-            messagebox.showerror("خطای مهم", "کتابخانهٔ لازم نصب نیست:\nrequests")
+            self._show_message_dialog("خطای مهم", "کتابخانهٔ لازم نصب نیست:\nrequests", tone="error")
             self.btn_start.config(state="disabled")
 
         if not PIL_INSTALLED:
             self.chk_optimize.config(state="disabled")
             self.optimize_posters.set(False)
-            messagebox.showwarning(
+            self._show_message_dialog(
                 "قابلیت غیرفعال",
                 "کتابخانهٔ تصویر نصب نیست، به همین دلیل قابلیت «فشرده‌سازی پوسترهای حجیم» غیرفعال شد.\n"
-                "برای فعال‌سازی این دستور را در ترمینال اجرا کن:\npip install Pillow"
+                "برای فعال‌سازی این دستور را در ترمینال اجرا کن:\npip install Pillow",
+                tone="warning",
             )
 
         self._start_ui_pump()
@@ -187,7 +188,13 @@ class PosterDownloaderApp:
 
     def on_closing(self):
         if self.is_downloading:
-            if not messagebox.askokcancel("خروج", "عملیات دانلود در حال انجام است. آیا مطمئنید که می‌خواهید برنامه را ببندید؟"):
+            if not self._show_message_dialog(
+                "خروج",
+                "عملیات دانلود در حال انجام است. آیا مطمئنید که می‌خواهید برنامه را ببندید؟",
+                tone="warning",
+                confirm_text="بله، ببند",
+                cancel_text="لغو",
+            ):
                 return
         self._closing = True
         self.root.destroy()
@@ -434,7 +441,7 @@ class PosterDownloaderApp:
     def _save_log(self):
         content = self.log_text.get("1.0", "end-1c").strip()
         if not content:
-            messagebox.showinfo("گزارش خالی", "هنوز گزارشی برای ذخیره وجود ندارد.")
+            self._show_message_dialog("گزارش خالی", "هنوز گزارشی برای ذخیره وجود ندارد.", tone="info")
             return
         filename = filedialog.asksaveasfilename(
             title="ذخیره گزارش",
@@ -449,7 +456,7 @@ class PosterDownloaderApp:
                 f.write(content + "\n")
             self._set_status("گزارش ذخیره شد", force=True, foreground=UI_THEME["success"])
         except OSError as e:
-            messagebox.showerror("خطا", f"ذخیره گزارش انجام نشد:\n{e}")
+            self._show_message_dialog("خطا", f"ذخیره گزارش انجام نشد:\n{e}", tone="error")
 
     def _ui_update_due(self, attr, min_interval=0.1):
         # 🔧 v4.17.4 (نکتهٔ ۵ ممیزی): throttle آپدیت‌های UI — در آرشیوهای بزرگ برای هر آیتم یک
@@ -474,6 +481,73 @@ class PosterDownloaderApp:
         if not force and not self._ui_update_due('_last_status_ts'):
             return
         self._enqueue_ui("status", text, kwargs)
+
+    def _show_message_dialog(self, title, message, tone="info", confirm_text="باشه", cancel_text=None):
+        # 🔧 v4.19.0: دیالوگ سفارشی راست‌چین و هم‌تم؛ جای messagebox بومی چپ‌چین.
+        # فقط از Main Thread صدا زده می‌شود (هشدارها/خطاها/تأیید خروج/پایان).
+        t = UI_THEME
+        tone_colors = {"info": t["info"], "warning": t["warn"], "error": t["danger"], "success": t["success"]}
+        tone_color = tone_colors.get(tone, t["info"])
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.configure(bg=t["bg"])
+        win.transient(self.root)
+        win.resizable(False, False)
+
+        card = tk.Frame(win, bg=t["panel"], highlightbackground=t["border"], highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+        tk.Frame(card, bg=tone_color, width=4).pack(side="right", fill="y")
+
+        button_row = tk.Frame(card, bg=t["panel"])
+        button_row.pack(side="bottom", fill="x", padx=18, pady=(0, 16))
+        content = tk.Frame(card, bg=t["panel"])
+        content.pack(side="top", fill="both", expand=True, padx=18, pady=(18, 8))
+
+        tk.Label(content, text=title, bg=t["panel"], fg=t["text"], font=("Segoe UI", 12, "bold"),
+                 anchor="e", justify="right").pack(fill="x")
+        tk.Label(content, text=message, bg=t["panel"], fg=t["text"], font=("Segoe UI", 10),
+                 anchor="e", justify="right", wraplength=400).pack(fill="x", pady=(10, 0))
+
+        result = {"ok": False}
+        def close(value):
+            if not win.winfo_exists():
+                return
+            result["ok"] = value
+            win.destroy()
+
+        btn_confirm = ttk.Button(button_row, text=confirm_text, style="Primary.TButton",
+                                 command=lambda: close(True))
+        btn_confirm.pack(side="right")
+        if cancel_text is not None:
+            btn_cancel = ttk.Button(button_row, text=cancel_text, style="Secondary.TButton",
+                                    command=lambda: close(False))
+            btn_cancel.pack(side="left")
+            focus_button = btn_cancel
+        else:
+            focus_button = btn_confirm
+
+        win.protocol("WM_DELETE_WINDOW", lambda: close(cancel_text is None))
+        win.bind("<Escape>", lambda _e: close(cancel_text is None))
+        win.bind("<Return>", lambda _e: focus_button.invoke())
+        win.update_idletasks()
+        width = 500
+        height = max(190, win.winfo_reqheight())
+        root_w, root_h = self.root.winfo_width(), self.root.winfo_height()
+        if root_w <= 1 or root_h <= 1:
+            x = max(0, (self.root.winfo_screenwidth() - width) // 2)
+            y = max(0, (self.root.winfo_screenheight() - height) // 3)
+        else:
+            x = self.root.winfo_rootx() + max(0, (root_w - width) // 2)
+            y = self.root.winfo_rooty() + max(0, (root_h - height) // 3)
+        win.geometry(f"{width}x{height}+{x}+{y}")
+        try:
+            win.wait_visibility()
+            win.grab_set()
+        except tk.TclError:
+            pass
+        focus_button.focus_set()
+        win.wait_window()
+        return result["ok"]
 
 # ===== 5. انتخاب فایل و راهنما (File picker & help) =====
     def browse_file(self):
@@ -575,6 +649,7 @@ class PosterDownloaderApp:
         win.bind("<Escape>", lambda _e: win.destroy())
         win.update_idletasks()
         try:
+            win.wait_visibility()
             win.grab_set()
         except tk.TclError:
             pass
@@ -662,10 +737,20 @@ class PosterDownloaderApp:
         ctype = (res.headers.get('Content-Type') or '').lower()
         return (not ctype) or ctype.startswith('image/')
 
+    def _run_download(self, opts):
+        # 🔧 v4.19.0: محافظ خطاهای غیرمنتظره — اگر download_process بیرون از try خطا بدهد،
+        # thread نمی‌میرد و دکمه‌ها/وضعیت در حالت قفل نمی‌مانند.
+        try:
+            self.download_process(opts)
+        except Exception as e:
+            self.log("خطای غیرمنتظره در پردازش:", "red")
+            self.log(str(e), "red")
+            self.reset_ui()
+
     def start_download_thread(self):
         if self.is_downloading: return
         if not self.file_path.get():
-            messagebox.showwarning("توجه", "لطفا ابتدا یک فایل انتخاب کنید.")
+            self._show_message_dialog("توجه", "لطفا ابتدا یک فایل انتخاب کنید.", tone="warning")
             return
         # 🔧 v4.17.3 (نکته ۲): همهٔ مقادیر Tk یک‌بار در Main Thread خوانده و به Thread پس‌زمینه پاس می‌شوند
         # (خواندن BooleanVar/StringVar از Thread غیراصلی دسترسی به Tk از Thread دیگر است — بند ۲۷)
@@ -679,7 +764,7 @@ class PosterDownloaderApp:
             'optimize_posters': self.optimize_posters.get(),
         }
         if not (opts['download_movies'] or opts['download_actors'] or opts['clean_orphans'] or opts['optimize_posters']):
-            messagebox.showwarning("توجه", "لطفاً حداقل یک گزینه (دانلود، پاکسازی یا بهینه‌سازی) را انتخاب کنید.")
+            self._show_message_dialog("توجه", "لطفاً حداقل یک گزینه (دانلود، پاکسازی یا بهینه‌سازی) را انتخاب کنید.", tone="warning")
             return
 
         self.is_downloading = True
@@ -688,7 +773,7 @@ class PosterDownloaderApp:
         self.lbl_status.config(text="در حال آماده‌سازی...", foreground=UI_THEME["muted"])
         self.btn_start.config(state="disabled")
         self.btn_browse.config(state="disabled")
-        threading.Thread(target=self.download_process, args=(opts,), daemon=True).start()
+        threading.Thread(target=self._run_download, args=(opts,), daemon=True).start()
 
 # ===== 8. پردازش دانلود: پاک‌سازی، فیلم‌ها، بازیگران، بهینه‌سازی، گزارش (Download process) =====
     def download_process(self, opts):
@@ -929,9 +1014,7 @@ class PosterDownloaderApp:
         self._enqueue_ui("finish", msg)
 
     def _show_finish_dialog(self, msg):
-        # 🔧 Fix (Thread-Safety Bug): messagebox هم یک پنجره‌ی Tkinter می‌سازد و باید
-        # از Main Thread فراخوانی شود؛ این تابع فقط از pump روی Main Thread صدا زده می‌شود.
-        messagebox.showinfo("پایان", msg)
+        self._show_message_dialog("پایان", msg, tone="success")
 
 # ===== 9. بازنشانی UI (Reset UI) =====
     def reset_ui(self):

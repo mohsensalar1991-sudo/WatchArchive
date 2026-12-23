@@ -984,11 +984,11 @@ function testPosterAppFinalStatusForced() {
     throw new Error('poster_app.py: آخرین وضعیت پیشرفت باید با force=True نمایش داده شود (v4.18.11)');
   }
   const progressIdx = py.indexOf('self._set_progress(100, force=True)');
-  const messageIdx = py.indexOf('messagebox.showinfo("پایان", msg)');
+  const messageIdx = py.indexOf('self._show_message_dialog("پایان", msg');
   if (progressIdx === -1 || statusIdx < progressIdx) {
     throw new Error('poster_app.py: وضعیت نهایی باید بعد از ۱۰۰٪ پیشرفت نمایش داده شود (v4.18.11)');
   }
-  if (messageIdx !== -1 && statusIdx > messageIdx) {
+  if (messageIdx === -1 || statusIdx > messageIdx) {
     throw new Error('poster_app.py: وضعیت نهایی باید قبل از پنجرهٔ پایان scheduling شود (v4.18.11)');
   }
 }
@@ -1002,8 +1002,15 @@ function testPosterAppQueuePump() {
   if (!/self\._start_ui_pump\(\)/.test(py) || !/self\.root\.after\(40, self\._drain_ui_queue\)/.test(py)) {
     throw new Error('poster_app.py: pump باید با یک تایمر ۴۰ms اجرا شود (v4.19.0)');
   }
-  if (!/threading\.Thread\(target=self\.download_process, args=\(opts,\), daemon=True\)\.start\(\)/.test(py)) {
-    throw new Error('poster_app.py: Thread دانلود باید daemon باشد (v4.19.0)');
+  if (!/threading\.Thread\(target=self\._run_download, args=\(opts,\), daemon=True\)\.start\(\)/.test(py)) {
+    throw new Error('poster_app.py: Thread دانلود باید daemon باشد و از _run_download استفاده کند (v4.19.0)');
+  }
+  const runStart = py.indexOf('def _run_download(');
+  const runEnd = runStart === -1 ? -1 : py.indexOf('\n    def ', runStart + 10);
+  if (runStart === -1 || runEnd === -1) throw new Error('poster_app.py: _run_download پیدا نشد (v4.19.0)');
+  const runSrc = py.slice(runStart, runEnd);
+  if (!/try:\s*\n\s*self\.download_process\(opts\)/.test(runSrc) || !/except Exception as e:/.test(runSrc) || !/self\.reset_ui\(\)/.test(runSrc)) {
+    throw new Error('poster_app.py: _run_download باید خطای غیرمنتظره را بگیرد و UI را reset کند (v4.19.0)');
   }
   if (!/self\._enqueue_ui\("log",/.test(py) || !/self\._enqueue_ui\("progress",/.test(py) || !/self\._enqueue_ui\("status",/.test(py)) {
     throw new Error('poster_app.py: log/progress/status باید از صف UI عبور کنند (v4.19.0)');
@@ -1051,12 +1058,17 @@ function testPosterAppModernLayout() {
     'def _on_drop_files(self, event):',
     'drop_target_register(DND_FILES)',
     'dnd_bind("<<Drop>>", self._on_drop_files)',
-    'root = TkinterDnD.Tk()'
+    'root = TkinterDnD.Tk()',
+    'def _show_message_dialog(self, title, message, tone="info", confirm_text="باشه", cancel_text=None):',
+    'win.wait_window()',
+    'btn_cancel.pack(side="left")',
+    'win.bind("<Return>", lambda _e: focus_button.invoke())'
   ];
   for (const needle of required) {
     if (!py.includes(needle)) throw new Error(`poster_app.py: طراحی تازهٔ پنل ناقص است — «${needle}» پیدا نشد (v4.19.0)`);
   }
   if (py.includes('#f0f0f0')) throw new Error('poster_app.py: رنگ قدیمی #f0f0f0 باید حذف شده باشد (v4.19.0)');
+  if (/messagebox\./.test(py)) throw new Error('poster_app.py: نباید مستقیم از messagebox بومی استفاده شود (v4.19.0)');
   if (!/UI_THEME\s*=\s*\{/.test(py)) throw new Error('poster_app.py: UI_THEME باید تعریف شود (v4.19.0)');
   const dndInitIdx = py.indexOf('self.dnd_ready = False');
   const widgetsInitIdx = py.indexOf('self.create_widgets()');
