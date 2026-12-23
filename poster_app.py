@@ -1,4 +1,4 @@
-# APP_VERSION = 4.18.11
+# APP_VERSION = 4.19.0
 # ================================================================
 # WatchArchive — poster_app.py
 # ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «# ===== N. عنوان =====» شروع می‌شود
@@ -22,12 +22,33 @@
 import os
 import io
 import json
+import queue
 import threading
 import re
 import hashlib
 import time
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, scrolledtext
+from tkinter import ttk, filedialog, messagebox
+
+APP_VERSION = "4.19.0"
+APP_BUILD_DATE = "2026-12-23"
+
+UI_THEME = {
+    "bg": "#101218",
+    "panel": "#171b23",
+    "card": "#1e232d",
+    "input": "#252b37",
+    "border": "#343c4a",
+    "text": "#eef2f7",
+    "muted": "#98a2b3",
+    "accent": "#ff9f43",
+    "accent_hover": "#ffb266",
+    "accent_disabled": "#5e4b35",
+    "success": "#3ddc97",
+    "danger": "#ff5c6c",
+    "info": "#6cb6ff",
+    "warn": "#f7c948",
+}
 
 # بررسی نصب بودن requests
 try:
@@ -52,15 +73,24 @@ except ImportError:
 class PosterDownloaderApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("مدیریت دانلود پوسترهای آرشیو (نسخه 2.1 - Structured)")
-        self.root.geometry("750x650")
-        
-        style = ttk.Style()
-        style.theme_use('clam')
-        
+        self._closing = False
+        self._ui_queue = queue.Queue()
+
+        self.root.title(f"WatchArchive — مدیریت پوسترها v{APP_VERSION}")
+        self.root.configure(bg=UI_THEME["bg"])
+        self.root.minsize(920, 640)
+        self._center_window(1120, 760)
+
+        self.style = ttk.Style(self.root)
+        try:
+            self.style.theme_use("clam")
+        except tk.TclError:
+            pass
+        self._configure_styles()
+
         self.file_path = tk.StringVar()
         self.is_downloading = False
-        
+
         # تنظیمات دانلود
         self.download_movies = tk.BooleanVar(value=True)
         self.download_actors = tk.BooleanVar(value=True)
@@ -70,7 +100,8 @@ class PosterDownloaderApp:
         self.optimize_posters = tk.BooleanVar(value=False)
 
         self.create_widgets()
-        
+        self._sync_actor_children()
+
         if not REQUESTS_INSTALLED:
             messagebox.showerror("خطای مهم", "کتابخانه 'requests' نصب نیست!")
             self.btn_start.config(state="disabled")
@@ -83,100 +114,214 @@ class PosterDownloaderApp:
                 "کتابخانه 'Pillow' نصب نیست، به همین دلیل قابلیت «فشرده‌سازی پوسترهای حجیم» غیرفعال شد.\n"
                 "برای فعال‌سازی، این دستور را در ترمینال اجرا کنید:\n\npip install Pillow"
             )
-            
+
+        self._start_ui_pump()
+        self.log("برنامه آماده است. یک فایل بک‌آپ JSON انتخاب کن.", "muted")
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+    def _center_window(self, width, height):
+        self.root.update_idletasks()
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        x = max(0, (screen_w - width) // 2)
+        y = max(0, (screen_h - height) // 3)
+        self.root.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _configure_styles(self):
+        t = UI_THEME
+        self.style.configure("TFrame", background=t["bg"])
+        self.style.configure("Card.TFrame", background=t["panel"])
+        self.style.configure("Card.TCheckbutton", background=t["panel"], foreground=t["text"],
+                             font=("Segoe UI", 9), focuscolor=t["panel"])
+        self.style.map("Card.TCheckbutton",
+                       background=[("active", t["card"])],
+                       foreground=[("disabled", t["muted"]), ("active", t["text"])])
+        self.style.configure("Child.TCheckbutton", background=t["panel"], foreground=t["muted"],
+                             font=("Segoe UI", 9), focuscolor=t["panel"])
+        self.style.map("Child.TCheckbutton",
+                       background=[("active", t["card"])],
+                       foreground=[("disabled", "#667080"), ("active", t["text"])])
+        self.style.configure("Primary.TButton", background=t["accent"], foreground="#15171c",
+                             bordercolor=t["accent"], lightcolor=t["accent"], darkcolor=t["accent"],
+                             padding=(16, 11), borderwidth=0, focusthickness=0, font=("Segoe UI", 10, "bold"))
+        self.style.map("Primary.TButton",
+                       background=[("disabled", t["accent_disabled"]), ("pressed", "#e8892e"), ("active", t["accent_hover"])],
+                       foreground=[("disabled", "#a79c8c")])
+        self.style.configure("Secondary.TButton", background=t["input"], foreground=t["text"],
+                             bordercolor=t["border"], lightcolor=t["input"], darkcolor=t["input"],
+                             padding=(14, 9), borderwidth=1, focusthickness=0, font=("Segoe UI", 9))
+        self.style.map("Secondary.TButton",
+                       background=[("pressed", t["border"]), ("active", t["card"])],
+                       foreground=[("disabled", t["muted"])])
+        self.style.configure("Ghost.TButton", background=t["panel"], foreground=t["muted"],
+                             bordercolor=t["panel"], lightcolor=t["panel"], darkcolor=t["panel"],
+                             padding=(12, 7), borderwidth=0, focusthickness=0, font=("Segoe UI", 9))
+        self.style.map("Ghost.TButton",
+                       background=[("pressed", t["border"]), ("active", t["card"])],
+                       foreground=[("disabled", "#667080"), ("active", t["text"])])
+        self.style.configure("Accent.Horizontal.TProgressbar", troughcolor=t["input"], background=t["accent"],
+                             lightcolor=t["accent"], darkcolor=t["accent"], bordercolor=t["input"], thickness=12)
+        self.style.configure("Dark.Vertical.TScrollbar", background=t["border"], troughcolor="#0c0f14",
+                             arrowcolor=t["muted"], bordercolor="#0c0f14", lightcolor=t["border"], darkcolor=t["border"])
 
     def on_closing(self):
         if self.is_downloading:
-            if messagebox.askokcancel("خروج", "عملیات دانلود در حال انجام است. آیا مطمئنید که می‌خواهید برنامه را ببندید؟"):
-                self.root.destroy()
-                os._exit(0)
-        else:
-            self.root.destroy()
+            if not messagebox.askokcancel("خروج", "عملیات دانلود در حال انجام است. آیا مطمئنید که می‌خواهید برنامه را ببندید؟"):
+                return
+        self._closing = True
+        self.root.destroy()
 
 # ===== 3. ساخت ویجت‌ها (Widgets) =====
     def create_widgets(self):
-        header_lbl = tk.Label(self.root, text="📥 دانلودر هوشمند پوستر (فیلم‌ها + بازیگران)", font=("Segoe UI", 12, "bold"), bg="#f0f0f0")
-        header_lbl.pack(fill="x", pady=5)
+        t = UI_THEME
+        bg, panel, card, inp, border = t["bg"], t["panel"], t["card"], t["input"], t["border"]
+        fg, muted, accent = t["text"], t["muted"], t["accent"]
 
-        # === گام اول: فشرده و راست‌چین (RTL) ===
-        # labelanchor="ne" عنوانِ کادر را به گوشه بالا-راست منتقل می‌کند
-        top_frame = ttk.LabelFrame(self.root, text="گام اول: انتخاب فایل بک‌آپ", padding=5, labelanchor="ne")
-        top_frame.pack(fill="x", padx=10, pady=2)
+        header = tk.Frame(self.root, bg=bg)
+        header.pack(fill="x")
+        header_inner = tk.Frame(header, bg=bg)
+        header_inner.pack(fill="x", padx=24, pady=18)
 
-        # دکمه‌ها و فیلدها از راست به چپ چیده می‌شوند (side="right")
-        btn_browse = ttk.Button(top_frame, text="انتخاب فایل... 📂", command=self.browse_file)
-        btn_browse.pack(side="right", padx=(10, 0))
+        title_block = tk.Frame(header_inner, bg=bg)
+        title_block.pack(side="right")
+        tk.Label(title_block, text="WatchArchive", bg=bg, fg=fg,
+                 font=("Segoe UI", 18, "bold")).pack(anchor="e")
+        tk.Label(title_block, text="مدیریت هوشمند پوسترهای آرشیو", bg=bg, fg=muted,
+                 font=("Segoe UI", 9)).pack(anchor="e", pady=(2, 0))
 
-        # فیلد مسیر فایل (متن راست‌چین)
-        entry = ttk.Entry(top_frame, textvariable=self.file_path, state="readonly", justify="right")
-        entry.pack(side="right", fill="x", expand=True, padx=5)
+        tk.Label(header_inner, text=f"v{APP_VERSION}", bg=card, fg=accent,
+                 font=("Segoe UI", 9, "bold"), padx=12, pady=6,
+                 highlightbackground=border, highlightthickness=1).pack(side="left")
 
-        # === گام دوم: سه ستون کنار هم (فوق فشرده) ===
-        settings_frame = ttk.LabelFrame(self.root, text="گام دوم: تنظیمات عملیات", padding=5, labelanchor="ne")
-        settings_frame.pack(fill="x", padx=10, pady=5)
+        tk.Frame(self.root, bg=border, height=1).pack(fill="x")
 
-        # یک کانتینر افقی برای قرار دادن ۳ ستون در کنار هم
-        cols_container = ttk.Frame(settings_frame)
-        cols_container.pack(fill="x", pady=2)
+        body = tk.Frame(self.root, bg=bg)
+        body.pack(fill="both", expand=True, padx=20, pady=16)
 
-        # ستون ۱ (راست‌ترین) - فیلم‌ها
-        movie_frame = ttk.LabelFrame(cols_container, text="🎬 فیلم‌ها", padding=5, labelanchor="ne")
-        movie_frame.pack(side="right", fill="both", expand=True, padx=2)
-        chk_movies = ttk.Checkbutton(movie_frame, text="پوستر فیلم‌های اصلی", variable=self.download_movies)
-        chk_movies.pack(anchor="e", pady=2)
+        # --- پنل کناری (راست) ---
+        sidebar = tk.Frame(body, bg=panel, width=360, highlightbackground=border, highlightthickness=1)
+        sidebar.pack(side="right", fill="y", padx=(16, 0))
+        sidebar.pack_propagate(False)
+        side = tk.Frame(sidebar, bg=panel)
+        side.pack(fill="both", expand=True, padx=18, pady=18)
 
-        # ستون ۲ (وسط) - بهینه‌سازی دیسک
-        clean_frame = ttk.LabelFrame(cols_container, text="🧹 بهینه‌سازی", padding=5, labelanchor="ne")
-        clean_frame.pack(side="right", fill="both", expand=True, padx=2)
-        chk_clean = ttk.Checkbutton(clean_frame, text="حذف پوسترهای یتیم", variable=self.clean_orphans)
-        chk_clean.pack(anchor="e", pady=2)
-        self.chk_optimize = ttk.Checkbutton(clean_frame, text="فشرده‌سازی پوسترهای حجیم", variable=self.optimize_posters)
-        self.chk_optimize.pack(anchor="e", pady=2)
+        tk.Label(side, text="فایل بک‌آپ", bg=panel, fg=fg,
+                 font=("Segoe UI", 11, "bold"), anchor="e").pack(fill="x")
+        tk.Label(side, text="فایل JSON خروجی WatchArchive", bg=panel, fg=muted,
+                 font=("Segoe UI", 8), anchor="e").pack(fill="x", pady=(2, 0))
 
-        # ستون ۳ (چپ‌ترین) - بازیگران
-        actor_frame = ttk.LabelFrame(cols_container, text="⭐ بازیگران", padding=5, labelanchor="ne")
-        actor_frame.pack(side="right", fill="both", expand=True, padx=2)
-        # 🔧 v4.17.3 (نکته ۱): چک‌باکس‌های فرزند با والد همگام می‌شوند (والد خاموش → غیرفعال/خاکستری)
-        self.chk_actors = ttk.Checkbutton(actor_frame, text="دانلود دیتای بازیگر", variable=self.download_actors, command=self._sync_actor_children)
-        self.chk_actors.pack(anchor="e", pady=2)
-        self.chk_actor_photos = ttk.Checkbutton(actor_frame, text="عکس پروفایل (Profiles)", variable=self.download_actor_photos)
-        self.chk_actor_photos.pack(anchor="e", padx=(0, 15), pady=2)
-        self.chk_actor_films = ttk.Checkbutton(actor_frame, text="پوستر فیلموگرافی", variable=self.download_actor_films)
-        self.chk_actor_films.pack(anchor="e", padx=(0, 15), pady=2)
+        self.file_entry = tk.Entry(side, textvariable=self.file_path, state="readonly",
+                                   readonlybackground=inp, fg=fg, font=("Segoe UI", 9),
+                                   relief="flat", highlightthickness=1, highlightbackground=border,
+                                   highlightcolor=accent, justify="right")
+        self.file_entry.pack(fill="x", ipady=8, pady=(10, 8))
+        self.btn_browse = ttk.Button(side, text="انتخاب فایل...", style="Secondary.TButton",
+                                     command=self.browse_file)
+        self.btn_browse.pack(fill="x")
 
-        # متن راهنمای زیر ستون‌ها (راست‌چین)
-        info_text = ttk.Label(settings_frame, 
-                             text="💡 عکس‌ها و پوسترهای بازیگران به دو پوشه مجزا منتقل می‌شوند تا تداخل ID رخ ندهد.\n"
-                                  "💡 فشرده‌سازی: عرض بیش از 1000px کوچک، و حجم بیش از 1MB فشرده می‌شود (با حفظ کیفیت).",
-                             font=("Segoe UI", 8), foreground="#666", justify="right")
-        info_text.pack(anchor="e", pady=(5, 0))
+        tk.Frame(side, bg=border, height=1).pack(fill="x", pady=18)
 
-        # === دکمه‌های عملیاتی ===
-        btn_frame = ttk.Frame(self.root)
-        btn_frame.pack(fill="x", padx=10, pady=5)
+        tk.Label(side, text="بخش‌های مورد نظر", bg=panel, fg=fg,
+                 font=("Segoe UI", 11, "bold"), anchor="e").pack(fill="x", pady=(0, 8))
 
-        self.btn_start = ttk.Button(btn_frame, text="شروع دانلود بهینه 🚀", command=self.start_download_thread, state="disabled")
-        self.btn_start.pack(side="right", padx=(5, 0))
+        self.chk_movies = ttk.Checkbutton(side, text="پوستر فیلم‌ها و سریال‌های اصلی",
+                                          variable=self.download_movies, style="Card.TCheckbutton")
+        self.chk_movies.pack(anchor="e", fill="x", pady=3)
 
-        btn_help = ttk.Button(btn_frame, text="راهنما ❓", command=self.show_help)
-        btn_help.pack(side="right")
+        self.chk_actors = ttk.Checkbutton(side, text="دیتای بازیگران",
+                                          variable=self.download_actors,
+                                          command=self._sync_actor_children,
+                                          style="Card.TCheckbutton")
+        self.chk_actors.pack(anchor="e", fill="x", pady=3)
 
-        # === نوار پیشرفت و گزارش عملیات (که حالا فضای خیلی بزرگی دارد) ===
-        self.progress_var = tk.DoubleVar()
-        self.progress_bar = ttk.Progressbar(self.root, variable=self.progress_var, maximum=100)
-        self.progress_bar.pack(fill="x", padx=10, pady=2)
+        self.chk_actor_photos = ttk.Checkbutton(side, text="عکس پروفایل بازیگران",
+                                                variable=self.download_actor_photos,
+                                                style="Child.TCheckbutton")
+        self.chk_actor_photos.pack(anchor="e", fill="x", padx=(0, 22), pady=2)
+        self.chk_actor_films = ttk.Checkbutton(side, text="پوستر فیلموگرافی",
+                                               variable=self.download_actor_films,
+                                               style="Child.TCheckbutton")
+        self.chk_actor_films.pack(anchor="e", fill="x", padx=(0, 22), pady=2)
 
-        log_frame = ttk.LabelFrame(self.root, text="📊 گزارش عملیات", padding=5, labelanchor="ne")
-        log_frame.pack(fill="both", expand=True, padx=10, pady=(0, 5))
+        self.chk_clean = ttk.Checkbutton(side, text="حذف پوسترهای یتیم",
+                                         variable=self.clean_orphans, style="Card.TCheckbutton")
+        self.chk_clean.pack(anchor="e", fill="x", pady=3)
+        self.chk_optimize = ttk.Checkbutton(side, text="فشرده‌سازی پوسترهای حجیم",
+                                            variable=self.optimize_posters, style="Card.TCheckbutton")
+        self.chk_optimize.pack(anchor="e", fill="x", pady=3)
 
-        self.log_text = scrolledtext.ScrolledText(log_frame, height=15, state="disabled", font=("Consolas", 9))
-        self.log_text.pack(fill="both", expand=True)
-        # 🔧 Fix: پیکربندی تگ اختصاصی برای راست‌چین کردن متون
+        tk.Label(side, text="پوسترها در data/posters و تصاویر بازیگران در دو پوشهٔ جدا ذخیره می‌شوند.\n"
+                            "فشرده‌سازی: عرض بیش از 1000px یا حجم بیش از 1MB.",
+                 bg=panel, fg=muted, font=("Segoe UI", 8), justify="right",
+                 anchor="e", wraplength=300).pack(fill="x", pady=(12, 0))
+
+        tk.Frame(side, bg=panel).pack(fill="both", expand=True)
+
+        self.btn_start = ttk.Button(side, text="شروع دانلود", style="Primary.TButton",
+                                    command=self.start_download_thread, state="disabled")
+        self.btn_start.pack(fill="x", pady=(0, 8))
+        self.btn_help = ttk.Button(side, text="راهنما", style="Secondary.TButton", command=self.show_help)
+        self.btn_help.pack(fill="x")
+
+        # --- ناحیه اصلی (چپ) ---
+        main = tk.Frame(body, bg=bg)
+        main.pack(side="left", fill="both", expand=True)
+
+        progress_card = tk.Frame(main, bg=panel, highlightbackground=border, highlightthickness=1)
+        progress_card.pack(fill="x", pady=(0, 12))
+        progress_inner = tk.Frame(progress_card, bg=panel)
+        progress_inner.pack(fill="x", padx=20, pady=16)
+
+        head_row = tk.Frame(progress_inner, bg=panel)
+        head_row.pack(fill="x")
+        tk.Label(head_row, text="وضعیت عملیات", bg=panel, fg=fg,
+                 font=("Segoe UI", 11, "bold"), anchor="e").pack(side="right")
+        self.lbl_percent = tk.Label(head_row, text="0%", bg=panel, fg=accent,
+                                    font=("Segoe UI", 13, "bold"), anchor="w")
+        self.lbl_percent.pack(side="left")
+
+        self.progress_var = tk.DoubleVar(value=0)
+        self.progress_bar = ttk.Progressbar(progress_inner, variable=self.progress_var, maximum=100,
+                                            style="Accent.Horizontal.TProgressbar")
+        self.progress_bar.pack(fill="x", pady=(14, 10))
+
+        self.lbl_status = tk.Label(progress_inner, text="منتظر انتخاب فایل...", bg=panel, fg=muted,
+                                   font=("Segoe UI", 10), anchor="e", justify="right")
+        self.lbl_status.pack(fill="x")
+
+        log_card = tk.Frame(main, bg=panel, highlightbackground=border, highlightthickness=1)
+        log_card.pack(fill="both", expand=True)
+        log_head = tk.Frame(log_card, bg=panel)
+        log_head.pack(fill="x", padx=18, pady=(14, 10))
+        tk.Label(log_head, text="گزارش زنده", bg=panel, fg=fg,
+                 font=("Segoe UI", 11, "bold"), anchor="e").pack(side="right")
+        log_tools = tk.Frame(log_head, bg=panel)
+        log_tools.pack(side="left")
+        ttk.Button(log_tools, text="ذخیره", style="Ghost.TButton",
+                   command=self._save_log).pack(side="left", padx=(6, 0))
+        ttk.Button(log_tools, text="پاک کردن", style="Ghost.TButton",
+                   command=self._clear_log).pack(side="left")
+
+        log_body = tk.Frame(log_card, bg=panel)
+        log_body.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self.log_text = tk.Text(log_body, state="disabled", bg="#0c0f14", fg=fg,
+                                insertbackground=fg, font=("Consolas", 10), relief="flat",
+                                wrap="word", padx=14, pady=12, highlightthickness=1,
+                                highlightbackground=border, highlightcolor=accent,
+                                selectbackground="#334155")
+        self.log_scroll = ttk.Scrollbar(log_body, orient="vertical", command=self.log_text.yview,
+                                        style="Dark.Vertical.TScrollbar")
+        self.log_text.configure(yscrollcommand=self.log_scroll.set)
+        self.log_scroll.pack(side="left", fill="y")
+        self.log_text.pack(side="left", fill="both", expand=True)
+
         self.log_text.tag_configure("rtl", justify="right")
-
-        self.lbl_status = ttk.Label(self.root, text="منتظر انتخاب فایل...", font=("Segoe UI", 9), justify="right")
-        self.lbl_status.pack(anchor="e", padx=15, pady=2)
+        self.log_text.tag_configure("log-text", foreground=fg)
+        self.log_text.tag_configure("log-info", foreground=t["info"])
+        self.log_text.tag_configure("log-success", foreground=t["success"])
+        self.log_text.tag_configure("log-warn", foreground=t["warn"])
+        self.log_text.tag_configure("log-error", foreground=t["danger"])
+        self.log_text.tag_configure("log-muted", foreground=muted)
 
 # ===== 4. همگام‌سازی و به‌روزرسانی UI (UI sync & updates) =====
     def _sync_actor_children(self):
@@ -187,22 +332,103 @@ class PosterDownloaderApp:
         self.chk_actor_photos.config(state=state)
         self.chk_actor_films.config(state=state)
 
+    def _enqueue_ui(self, kind, *payload):
+        # 🔧 v4.19.0: تنها پل thread→UI؛ هیچ ویجت Tk از Thread پس‌زمینه دست نمی‌خورد.
+        self._ui_queue.put((kind, payload))
+
+    def _start_ui_pump(self):
+        self.root.after(40, self._drain_ui_queue)
+
+    def _append_log_entries(self, entries):
+        if not entries:
+            return
+        self.log_text.config(state="normal")
+        for message, tag in entries:
+            self.log_text.insert("end", message, (tag, "rtl"))
+        self.log_text.see("end")
+        self.log_text.config(state="disabled")
+
+    def _drain_ui_queue(self):
+        # 🔧 v4.19.0: یک تایمر ۴۰ms همهٔ رویدادهای UI را دسته‌ای اعمال می‌کند —
+        # جای صدها root.after(0) جدا برای هر لاگ/پیشرفت/وضعیت.
+        if self._closing:
+            return
+        logs = []
+        try:
+            for _ in range(200):
+                try:
+                    kind, payload = self._ui_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "log":
+                    logs.append(payload[0])
+                    continue
+                if logs:
+                    self._append_log_entries(logs)
+                    logs = []
+                if kind == "progress":
+                    value = float(payload[0])
+                    self.progress_var.set(value)
+                    self.lbl_percent.config(text=f"{value:.0f}%")
+                elif kind == "status":
+                    text, kwargs = payload
+                    self.lbl_status.config(text=text, **kwargs)
+                elif kind == "reset":
+                    self.btn_start.config(state="normal")
+                    self.btn_browse.config(state="normal")
+                    self.lbl_status.config(text="عملیات پایان یافت", foreground=UI_THEME["success"])
+                elif kind == "finish":
+                    self._show_finish_dialog(payload[0])
+        finally:
+            if logs:
+                self._append_log_entries(logs)
+        if not self._closing:
+            try:
+                self.root.after(40, self._drain_ui_queue)
+            except tk.TclError:
+                pass
+
     def log(self, message, color="black"):
-        # 🔧 Fix (Thread-Safety Bug — معادل «DOM Race Condition» در دنیای Tkinter):
-        # این متد هم از Main Thread (کلیک دکمه‌ها) و هم از داخل Thread پس‌زمینه‌ی
-        # دانلود (download_process, که با threading.Thread اجرا می‌شود) صدا زده می‌شود.
-        # ویجت‌های Tkinter خارج از Threadِ اصلیِ mainloop تضمینِ thread-safe بودن ندارند؛
-        # دستکاری مستقیم آن‌ها از یک Thread دیگر می‌تواند باعث فریز یا کرش تصادفی شود،
-        # خصوصاً زیر بار سنگین (صدها لاگ پشت‌سرهم روی آرشیوهای بزرگ). با
-        # self.root.after(0, ...) اجرای واقعی همیشه در Main Thread زمان‌بندی می‌شود —
-        # چه فراخوانی از Main Thread باشد چه از یک Thread دیگر.
-        def _do_log():
-            self.log_text.config(state="normal")
-            # 🔧 Fix: اعمال تگ "rtl" به متن ارسالی تا گزارش‌ها دقیقاً در سمت راست تراز شوند
-            self.log_text.insert("end", message + "\n", "rtl")
-            self.log_text.see("end")
-            self.log_text.config(state="disabled")
-        self.root.after(0, _do_log)
+        # 🔧 v4.19.0: لاگ‌ها در صف قرار می‌گیرند و در Main Thread دسته‌ای درج می‌شوند
+        # (به‌جای root.after(0) جدا برای هر خط).
+        c = str(color).lower()
+        tag = "log-text"
+        if c in ("red", "error", "danger"):
+            tag = "log-error"
+        elif c in ("green", "success"):
+            tag = "log-success"
+        elif c in ("orange", "yellow", "warn", "warning"):
+            tag = "log-warn"
+        elif c in ("blue", "info", "cyan"):
+            tag = "log-info"
+        elif c in ("gray", "grey", "muted"):
+            tag = "log-muted"
+        self._enqueue_ui("log", (str(message) + "\n", tag))
+
+    def _clear_log(self):
+        self.log_text.config(state="normal")
+        self.log_text.delete("1.0", "end")
+        self.log_text.config(state="disabled")
+
+    def _save_log(self):
+        content = self.log_text.get("1.0", "end-1c").strip()
+        if not content:
+            messagebox.showinfo("گزارش خالی", "هنوز گزارشی برای ذخیره وجود ندارد.")
+            return
+        filename = filedialog.asksaveasfilename(
+            title="ذخیره گزارش",
+            defaultextension=".txt",
+            initialfile=f"watcharchive-posters-log-{time.strftime('%Y%m%d-%H%M%S')}.txt",
+            filetypes=(("Text Files", "*.txt"), ("All Files", "*.*")),
+        )
+        if not filename:
+            return
+        try:
+            with open(filename, "w", encoding="utf-8") as f:
+                f.write(content + "\n")
+            self._set_status("گزارش ذخیره شد", force=True, foreground=UI_THEME["success"])
+        except OSError as e:
+            messagebox.showerror("خطا", f"ذخیره گزارش انجام نشد:\n{e}")
 
     def _ui_update_due(self, attr, min_interval=0.1):
         # 🔧 v4.17.4 (نکتهٔ ۵ ممیزی): throttle آپدیت‌های UI — در آرشیوهای بزرگ برای هر آیتم یک
@@ -214,21 +440,19 @@ class PosterDownloaderApp:
         return True
 
     def _set_progress(self, value, force=False):
-        # 🔧 Fix (Thread-Safety Bug): DoubleVar.set() هم مثل بقیه‌ی اشیای Tkinter باید
-        # روی Main Thread اجرا شود، نه از داخل Thread پس‌زمینه‌ی دانلود.
         # 🔧 v4.17.4: throttle — و force=True برای آپدیت نهایی ۱۰۰ (ممکن است در فاصلهٔ throttle بیفتد)
+        # 🔧 v4.19.0: مقدار از صف UI روی Main Thread اعمال می‌شود.
         if not force and not self._ui_update_due('_last_progress_ts'):
             return
-        self.root.after(0, lambda: self.progress_var.set(value))
+        self._enqueue_ui("progress", max(0.0, min(100.0, float(value))))
 
     def _set_status(self, text, force=False, **kwargs):
-        # 🔧 Fix (Thread-Safety Bug): همان دلیل _set_progress — Label.config باید روی
-        # Main Thread اجرا شود.
         # 🔧 v4.17.4 (نکتهٔ ۵): throttle — هر ۱۰۰ms (نه برای هر آیتم)
         # 🔧 v4.18.11: force=True برای نمایش قطعیِ آخرین وضعیت پیشرفت (مثلاً پایان عملیات)
+        # 🔧 v4.19.0: مقدار از صف UI روی Main Thread اعمال می‌شود.
         if not force and not self._ui_update_due('_last_status_ts'):
             return
-        self.root.after(0, lambda: self.lbl_status.config(text=text, **kwargs))
+        self._enqueue_ui("status", text, kwargs)
 
 # ===== 5. انتخاب فایل و راهنما (File picker & help) =====
     def browse_file(self):
@@ -237,9 +461,9 @@ class PosterDownloaderApp:
             self.file_path.set(filename)
             if REQUESTS_INSTALLED:
                 self.btn_start.config(state="normal")
-                self.lbl_status.config(text="آماده برای دانلود", foreground="blue")
-            self.log(f"📂 فایل انتخاب شد:\n{filename}")
-            self.log("-" * 50)
+                self.lbl_status.config(text="آماده برای دانلود", foreground=UI_THEME["info"])
+            self.log(f"فایل انتخاب شد: {filename}", "info")
+            self.log("-" * 50, "muted")
 
     def show_help(self):
         msg = ("✅ راهنمای استفاده:\n\n"
@@ -363,8 +587,12 @@ class PosterDownloaderApp:
             return
 
         self.is_downloading = True
+        self.progress_var.set(0)
+        self.lbl_percent.config(text="0%")
+        self.lbl_status.config(text="در حال آماده‌سازی...", foreground=UI_THEME["muted"])
         self.btn_start.config(state="disabled")
-        threading.Thread(target=self.download_process, args=(opts,)).start()
+        self.btn_browse.config(state="disabled")
+        threading.Thread(target=self.download_process, args=(opts,), daemon=True).start()
 
 # ===== 8. پردازش دانلود: پاک‌سازی، فیلم‌ها، بازیگران، بهینه‌سازی، گزارش (Download process) =====
     def download_process(self, opts):
@@ -595,25 +823,31 @@ class PosterDownloaderApp:
         if opts['clean_orphans']: msg += f"\n🧹 حذف شده: {stats['deleted']}"
         if opts['optimize_posters'] and PIL_INSTALLED:
             msg += f"\n📉 بهینه شده: {stats['opt_done']} (آزاد شده: {stats['opt_saved']/1024/1024:.1f}MB)"
-        # 🔧 Fix (Thread-Safety Bug): messagebox هم یک پنجره‌ی Tkinter می‌سازد و باید
-        # از Main Thread فراخوانی شود، نه از داخل Thread پس‌زمینه‌ی دانلود.
-        self.root.after(0, lambda: messagebox.showinfo("پایان", msg))
+        # 🔧 v4.19.0: پایان و پیام از صف UI روی Main Thread اجرا می‌شوند
+        # (اول reset، بعد پنجرهٔ پایان — بدون هیچ Tk از Thread پس‌زمینه).
         self.reset_ui()
+        self._enqueue_ui("finish", msg)
+
+    def _show_finish_dialog(self, msg):
+        # 🔧 Fix (Thread-Safety Bug): messagebox هم یک پنجره‌ی Tkinter می‌سازد و باید
+        # از Main Thread فراخوانی شود؛ این تابع فقط از pump روی Main Thread صدا زده می‌شود.
+        messagebox.showinfo("پایان", msg)
 
 # ===== 9. بازنشانی UI (Reset UI) =====
     def reset_ui(self):
         self.is_downloading = False
-        # 🔧 Fix (Thread-Safety Bug): reset_ui از داخل download_process (Thread پس‌زمینه)
-        # هم روی مسیر خطای JSON و هم در پایان موفق فراخوانی می‌شود؛ آپدیت ویجت‌ها باید
-        # روی Main Thread زمان‌بندی شود. is_downloading یک متغیر ساده‌ی پایتونی است،
-        # نه ویجت Tkinter، پس همچنان می‌تواند مستقیم روی Thread پس‌زمینه ست شود.
-        def _do_reset():
-            self.btn_start.config(state="normal")
-            self.lbl_status.config(text="عملیات پایان یافت", foreground="green")
-        self.root.after(0, _do_reset)
+        # 🔧 v4.19.0: reset از داخل download_process (Thread پس‌زمینه) هم صدا زده می‌شود؛
+        # is_downloading متغیر سادهٔ پایتونی است و مستقیم ست می‌شود، ولی تغییر ویجت‌ها
+        # به صف UI سپرده می‌شود تا روی Main Thread انجام شود.
+        self._enqueue_ui("reset")
 
 # ===== 10. اجرای برنامه (Entry point) =====
 if __name__ == "__main__":
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
     root = tk.Tk()
     app = PosterDownloaderApp(root)
     root.mainloop()

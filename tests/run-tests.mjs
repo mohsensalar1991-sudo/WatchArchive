@@ -993,6 +993,60 @@ function testPosterAppFinalStatusForced() {
   }
 }
 
+function testPosterAppQueuePump() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  if (!/^import queue$/m.test(py)) throw new Error('poster_app.py: import queue لازم است (v4.19.0)');
+  if (!/self\._ui_queue = queue\.Queue\(\)/.test(py)) throw new Error('poster_app.py: صف thread-safe UI ساخته نشد (v4.19.0)');
+  if (!/def _enqueue_ui\(self, kind, \*payload\)/.test(py)) throw new Error('poster_app.py: _enqueue_ui پیدا نشد (v4.19.0)');
+  if (!/def _drain_ui_queue\(self\)/.test(py)) throw new Error('poster_app.py: _drain_ui_queue پیدا نشد (v4.19.0)');
+  if (!/self\._start_ui_pump\(\)/.test(py) || !/self\.root\.after\(40, self\._drain_ui_queue\)/.test(py)) {
+    throw new Error('poster_app.py: pump باید با یک تایمر ۴۰ms اجرا شود (v4.19.0)');
+  }
+  if (!/threading\.Thread\(target=self\.download_process, args=\(opts,\), daemon=True\)\.start\(\)/.test(py)) {
+    throw new Error('poster_app.py: Thread دانلود باید daemon باشد (v4.19.0)');
+  }
+  if (!/self\._enqueue_ui\("log",/.test(py) || !/self\._enqueue_ui\("progress",/.test(py) || !/self\._enqueue_ui\("status",/.test(py)) {
+    throw new Error('poster_app.py: log/progress/status باید از صف UI عبور کنند (v4.19.0)');
+  }
+  if (/self\.root\.after\(0, _do_log\)|self\.root\.after\(0, lambda: self\.progress_var|self\.root\.after\(0, lambda: self\.lbl_status/.test(py)) {
+    throw new Error('poster_app.py: دیگر نباید برای هر لاگ/پیشرفت root.after(0) جدا ساخته شود (v4.19.0)');
+  }
+  const procStart = py.indexOf('def download_process(');
+  const procEnd = procStart === -1 ? -1 : py.indexOf('\n    def ', procStart + 10);
+  if (procStart === -1 || procEnd === -1) throw new Error('poster_app.py: download_process پیدا نشد (v4.19.0)');
+  const procBody = py.slice(procStart, procEnd);
+  if (/self\.root\.after|messagebox\./.test(procBody)) {
+    throw new Error('poster_app.py: download_process نباید مستقیم Tk/messagebox صدا بزند (v4.19.0)');
+  }
+  if (!/self\._enqueue_ui\("finish", msg\)/.test(procBody)) {
+    throw new Error('poster_app.py: پنجرهٔ پایان باید از صف UI باز شود (v4.19.0)');
+  }
+}
+
+function testPosterAppModernLayout() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  const required = [
+    'self._center_window(1120, 760)',
+    'def _configure_styles(self):',
+    'self.style.theme_use("clam")',
+    '"Primary.TButton"',
+    '"Secondary.TButton"',
+    '"Card.TCheckbutton"',
+    '"Accent.Horizontal.TProgressbar"',
+    'self.lbl_percent',
+    'text="WatchArchive"',
+    'self.btn_browse',
+    'def _save_log(self):',
+    'def _clear_log(self):',
+    'self._start_ui_pump()'
+  ];
+  for (const needle of required) {
+    if (!py.includes(needle)) throw new Error(`poster_app.py: طراحی تازهٔ پنل ناقص است — «${needle}» پیدا نشد (v4.19.0)`);
+  }
+  if (py.includes('#f0f0f0')) throw new Error('poster_app.py: رنگ قدیمی #f0f0f0 باید حذف شده باشد (v4.19.0)');
+  if (!/UI_THEME\s*=\s*\{/.test(py)) throw new Error('poster_app.py: UI_THEME باید تعریف شود (v4.19.0)');
+}
+
 function testEscapeClosesTopOverlay() {
   resetState();
   run(extractUiFunction('closeTopOverlay'));
@@ -1815,6 +1869,8 @@ const tests = [
   ['امتیاز IMDb: هلپر مشترک (۰ معتبر، خالی/---) و استفاده در رادارها', testImdbRatingConsistency],
   ['poster_app.py: throttle آپدیت‌های پیشرفت/وضعیت (با force برای ۱۰۰ نهایی)', testPosterAppProgressThrottle],
   ['poster_app.py: وضعیت نهایی پیشرفت باید قطعاً با force نمایش داده شود (v4.18.11)', testPosterAppFinalStatusForced],
+  ['poster_app.py: صف thread-safe UI (queue + pump ۴۰ms + thread daemon) — v4.19.0', testPosterAppQueuePump],
+  ['poster_app.py: طراحی تازهٔ پنل (تم تیره، کارت‌ها، دکمه‌ها، ذخیره/پاک‌کردن گزارش) — v4.19.0', testPosterAppModernLayout],
   ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay],
   ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired],
   ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft],
