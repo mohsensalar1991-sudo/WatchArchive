@@ -69,6 +69,15 @@ except ImportError:
     PIL_INSTALLED = False
     RESAMPLE_FILTER = None
 
+# بررسی نصب بودن tkinterdnd2 (اختیاری — فقط برای Drag & Drop فایل روی پنجره)
+try:
+    from tkinterdnd2 import TkinterDnD, DND_FILES
+    DND_INSTALLED = True
+except ImportError:
+    TkinterDnD = None
+    DND_FILES = None
+    DND_INSTALLED = False
+
 # ===== 2. کلاس اصلی: آغاز و بستن پنجره (App class: init & close) =====
 class PosterDownloaderApp:
     def __init__(self, root):
@@ -101,6 +110,15 @@ class PosterDownloaderApp:
 
         self.create_widgets()
         self._sync_actor_children()
+
+        self.dnd_ready = False
+        if DND_INSTALLED and hasattr(self.root, "drop_target_register"):
+            try:
+                self.root.drop_target_register(DND_FILES)
+                self.root.dnd_bind("<<Drop>>", self._on_drop_files)
+                self.dnd_ready = True
+            except Exception:
+                self.dnd_ready = False
 
         if not REQUESTS_INSTALLED:
             messagebox.showerror("خطای مهم", "کتابخانه 'requests' نصب نیست!")
@@ -141,6 +159,9 @@ class PosterDownloaderApp:
         self.style.map("Child.TCheckbutton",
                        background=[("active", t["card"])],
                        foreground=[("disabled", "#667080"), ("active", t["text"])])
+        self.style.configure("Option.TCheckbutton", background=t["panel"], focuscolor=t["panel"],
+                             indicatorsize=20, indicatorbackground=t["input"],
+                             indicatorforeground=t["accent"])
         self.style.configure("Primary.TButton", background=t["accent"], foreground="#15171c",
                              bordercolor=t["accent"], lightcolor=t["accent"], darkcolor=t["accent"],
                              padding=(16, 11), borderwidth=0, focusthickness=0, font=("Segoe UI", 10, "bold"))
@@ -224,34 +245,18 @@ class PosterDownloaderApp:
         tk.Label(side, text="بخش‌های مورد نظر", bg=panel, fg=fg,
                  font=("Segoe UI", 11, "bold"), anchor="e").pack(fill="x", pady=(0, 8))
 
-        self.chk_movies = ttk.Checkbutton(side, text="پوستر فیلم‌ها و سریال‌های اصلی",
-                                          variable=self.download_movies, style="Card.TCheckbutton")
-        self.chk_movies.pack(anchor="e", fill="x", pady=3)
+        self.chk_movies = self._add_option_row(side, "پوستر فیلم‌ها و سریال‌های اصلی", self.download_movies)
+        self.chk_actors = self._add_option_row(side, "دیتای بازیگران", self.download_actors,
+                                                 command=self._sync_actor_children)
+        self.chk_actor_photos = self._add_option_row(side, "عکس پروفایل بازیگران", self.download_actor_photos, indent=26)
+        self.chk_actor_films = self._add_option_row(side, "پوستر فیلموگرافی", self.download_actor_films, indent=26)
+        self.chk_clean = self._add_option_row(side, "حذف پوسترهای یتیم", self.clean_orphans)
+        self.chk_optimize = self._add_option_row(side, "فشرده‌سازی پوسترهای حجیم", self.optimize_posters)
 
-        self.chk_actors = ttk.Checkbutton(side, text="دیتای بازیگران",
-                                          variable=self.download_actors,
-                                          command=self._sync_actor_children,
-                                          style="Card.TCheckbutton")
-        self.chk_actors.pack(anchor="e", fill="x", pady=3)
-
-        self.chk_actor_photos = ttk.Checkbutton(side, text="عکس پروفایل بازیگران",
-                                                variable=self.download_actor_photos,
-                                                style="Child.TCheckbutton")
-        self.chk_actor_photos.pack(anchor="e", fill="x", padx=(0, 22), pady=2)
-        self.chk_actor_films = ttk.Checkbutton(side, text="پوستر فیلموگرافی",
-                                               variable=self.download_actor_films,
-                                               style="Child.TCheckbutton")
-        self.chk_actor_films.pack(anchor="e", fill="x", padx=(0, 22), pady=2)
-
-        self.chk_clean = ttk.Checkbutton(side, text="حذف پوسترهای یتیم",
-                                         variable=self.clean_orphans, style="Card.TCheckbutton")
-        self.chk_clean.pack(anchor="e", fill="x", pady=3)
-        self.chk_optimize = ttk.Checkbutton(side, text="فشرده‌سازی پوسترهای حجیم",
-                                            variable=self.optimize_posters, style="Card.TCheckbutton")
-        self.chk_optimize.pack(anchor="e", fill="x", pady=3)
-
+        dnd_hint = ("فایل JSON را می‌توانی روی پنجره رها کنی (Drag & Drop).\n"
+                    if self.dnd_ready else "برای Drag & Drop: pip install tkinterdnd2\n")
         tk.Label(side, text="پوسترها در data/posters و تصاویر بازیگران در دو پوشهٔ جدا ذخیره می‌شوند.\n"
-                            "فشرده‌سازی: عرض بیش از 1000px یا حجم بیش از 1MB.",
+                            "فشرده‌سازی: عرض بیش از 1000px یا حجم بیش از 1MB.\n" + dnd_hint,
                  bg=panel, fg=muted, font=("Segoe UI", 8), justify="right",
                  anchor="e", wraplength=300).pack(fill="x", pady=(12, 0))
 
@@ -305,7 +310,7 @@ class PosterDownloaderApp:
         log_body = tk.Frame(log_card, bg=panel)
         log_body.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         self.log_text = tk.Text(log_body, state="disabled", bg="#0c0f14", fg=fg,
-                                insertbackground=fg, font=("Consolas", 10), relief="flat",
+                                insertbackground=fg, font=("Segoe UI", 11), relief="flat",
                                 wrap="word", padx=14, pady=12, highlightthickness=1,
                                 highlightbackground=border, highlightcolor=accent,
                                 selectbackground="#334155")
@@ -315,13 +320,26 @@ class PosterDownloaderApp:
         self.log_scroll.pack(side="left", fill="y")
         self.log_text.pack(side="left", fill="both", expand=True)
 
-        self.log_text.tag_configure("rtl", justify="right")
+        self.log_text.tag_configure("rtl", justify="right", spacing1=6, spacing3=6, rmargin=10)
         self.log_text.tag_configure("log-text", foreground=fg)
         self.log_text.tag_configure("log-info", foreground=t["info"])
         self.log_text.tag_configure("log-success", foreground=t["success"])
         self.log_text.tag_configure("log-warn", foreground=t["warn"])
         self.log_text.tag_configure("log-error", foreground=t["danger"])
         self.log_text.tag_configure("log-muted", foreground=muted)
+
+    def _add_option_row(self, parent, text, var, command=None, indent=0):
+        # 🔧 v4.19.0: ردیف گزینه‌ها راست‌چین (چک‌باکس راست، متن چپِ آن) + فونت خواناتر
+        t = UI_THEME
+        row = tk.Frame(parent, bg=t["panel"])
+        row.pack(fill="x", pady=5, padx=(0, indent))
+        chk = ttk.Checkbutton(row, variable=var, command=command, style="Option.TCheckbutton")
+        chk.pack(side="right", padx=(8, 0))
+        lbl = tk.Label(row, text=text, bg=t["panel"], fg=t["text"], font=("Segoe UI", 10),
+                       anchor="e", justify="right", cursor="hand2")
+        lbl.pack(side="right", fill="x", expand=True)
+        lbl.bind("<Button-1>", lambda _e, c=chk: c.invoke() if str(c.cget("state")) != "disabled" else None)
+        return chk
 
 # ===== 4. همگام‌سازی و به‌روزرسانی UI (UI sync & updates) =====
     def _sync_actor_children(self):
@@ -465,11 +483,31 @@ class PosterDownloaderApp:
             self.log(f"فایل انتخاب شد: {filename}", "info")
             self.log("-" * 50, "muted")
 
+    def _on_drop_files(self, event):
+        # 🔧 v4.19.0: Drag & Drop اختیاری با tkinterdnd2 — فایل JSON را روی پنجره رها کن
+        try:
+            paths = self.root.tk.splitlist(event.data)
+        except Exception:
+            paths = [str(event.data)]
+        filename = next((p for p in paths if str(p).lower().endswith(".json")), paths[0] if paths else "")
+        filename = str(filename).strip("{}")
+        if filename.startswith("file://"):
+            filename = filename[7:]
+        if filename:
+            self.file_path.set(filename)
+            if REQUESTS_INSTALLED:
+                self.btn_start.config(state="normal")
+                self.lbl_status.config(text="آماده برای دانلود", foreground=UI_THEME["info"])
+            self.log(f"فایل انتخاب شد (Drag & Drop): {filename}", "info")
+            self.log("-" * 50, "muted")
+        return getattr(event, "action", None)
+
     def show_help(self):
         msg = ("✅ راهنمای استفاده:\n\n"
                "1. فایل بک‌آپ JSON آرشیو را انتخاب کنید.\n"
                "2. تیک بخش‌های مورد نظر را بزنید.\n"
-               "3. شروع دانلود را بزنید.\n\n"
+               "3. شروع دانلود را بزنید.\n"
+               "4. اگر tkinterdnd2 نصب باشد، فایل JSON را می‌توانید روی پنجره رها کنید.\n\n"
                "📁 ساختار جدید پوشه‌ها:\n"
                "• data/posters/                → پوستر فیلم‌های آرشیو\n"
                "• data/actor-posters/profiles/ → عکس پروفایل بازیگران\n"
@@ -848,6 +886,12 @@ if __name__ == "__main__":
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
-    root = tk.Tk()
+    if DND_INSTALLED:
+        try:
+            root = TkinterDnD.Tk()
+        except Exception:
+            root = tk.Tk()
+    else:
+        root = tk.Tk()
     app = PosterDownloaderApp(root)
     root.mainloop()

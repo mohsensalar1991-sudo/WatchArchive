@@ -1038,7 +1038,20 @@ function testPosterAppModernLayout() {
     'self.btn_browse',
     'def _save_log(self):',
     'def _clear_log(self):',
-    'self._start_ui_pump()'
+    'self._start_ui_pump()',
+    'def _add_option_row(self, parent, text, var, command=None, indent=0):',
+    'style="Option.TCheckbutton"',
+    'self._add_option_row(side, "پوستر فیلم‌ها و سریال‌های اصلی", self.download_movies)',
+    'self._add_option_row(side, "عکس پروفایل بازیگران", self.download_actor_photos, indent=26)',
+    'font=("Segoe UI", 10)',
+    'font=("Segoe UI", 11), relief="flat"',
+    'spacing1=6, spacing3=6',
+    'from tkinterdnd2 import TkinterDnD, DND_FILES',
+    'DND_INSTALLED = True',
+    'def _on_drop_files(self, event):',
+    'drop_target_register(DND_FILES)',
+    'dnd_bind("<<Drop>>", self._on_drop_files)',
+    'root = TkinterDnD.Tk()'
   ];
   for (const needle of required) {
     if (!py.includes(needle)) throw new Error(`poster_app.py: طراحی تازهٔ پنل ناقص است — «${needle}» پیدا نشد (v4.19.0)`);
