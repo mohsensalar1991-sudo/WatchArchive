@@ -1,4 +1,4 @@
-# APP_VERSION = 4.19.0
+# APP_VERSION = 4.19.1
 # ================================================================
 # WatchArchive — poster_app.py
 # ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «# ===== N. عنوان =====» شروع می‌شود
@@ -30,7 +30,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, filedialog
 
-APP_VERSION = "4.19.0"
+APP_VERSION = "4.19.1"
 APP_BUILD_DATE = "2026-12-23"
 
 UI_THEME = {
@@ -401,10 +401,28 @@ class PosterDownloaderApp:
                 elif kind == "status":
                     text, kwargs = payload
                     self.lbl_status.config(text=text, **kwargs)
+                elif kind == "confirm":
+                    title, message, tone, confirm_text, cancel_text, response, done = payload
+                    try:
+                        response["ok"] = self._show_message_dialog(
+                            title, message, tone=tone,
+                            confirm_text=confirm_text, cancel_text=cancel_text,
+                        )
+                    except Exception:
+                        response["ok"] = False
+                    finally:
+                        done.set()
                 elif kind == "reset":
+                    status_text, tone = payload
+                    colors = {
+                        "success": UI_THEME["success"],
+                        "error": UI_THEME["danger"],
+                        "warning": UI_THEME["warn"],
+                        "info": UI_THEME["info"],
+                    }
                     self.btn_start.config(state="normal")
                     self.btn_browse.config(state="normal")
-                    self.lbl_status.config(text="عملیات پایان یافت", foreground=UI_THEME["success"])
+                    self.lbl_status.config(text=status_text, foreground=colors.get(tone, UI_THEME["success"]))
                 elif kind == "finish":
                     self._show_finish_dialog(payload[0])
         finally:
@@ -563,23 +581,35 @@ class PosterDownloaderApp:
             self.log("-" * 50, "muted")
 
     def _on_drop_files(self, event):
-        # 🔧 v4.19.0: Drag & Drop اختیاری با tkinterdnd2 — فایل JSON را روی پنجره رها کن
+        # 🔧 v4.19.1: در حین دانلود هیچ تغییری ندهد و فقط فایل با پسوند json را بپذیرد
+        if self.is_downloading:
+            return getattr(event, "action", None)
         try:
             paths = self.root.tk.splitlist(event.data)
         except Exception:
             paths = [str(event.data)]
-        filename = next((p for p in paths if str(p).lower().endswith(".json")), paths[0] if paths else "")
-        filename = str(filename).strip("{}")
+        filename = ""
+        for path in paths:
+            candidate = str(path).strip("{}")
+            if candidate.lower().endswith(".json"):
+                filename = candidate
+                break
+        if not filename:
+            self._show_message_dialog(
+                "فایل نامعتبر",
+                "فقط فایل پشتیبان با این پسوند پذیرفته می‌شود:\njson",
+                tone="warning",
+            )
+            return getattr(event, "action", None)
         if filename.startswith("file://"):
             filename = filename[7:]
-        if filename:
-            self.file_path.set(filename)
-            if REQUESTS_INSTALLED:
-                self.btn_start.config(state="normal")
-                self.lbl_status.config(text="آماده برای دانلود", foreground=UI_THEME["info"])
-            self.log("فایل انتخاب شد (رهاکردن روی پنجره):", "info")
-            self.log(filename, "info")
-            self.log("-" * 50, "muted")
+        self.file_path.set(filename)
+        if REQUESTS_INSTALLED:
+            self.btn_start.config(state="normal")
+            self.lbl_status.config(text="آماده برای دانلود", foreground=UI_THEME["info"])
+        self.log("فایل انتخاب شد (رهاکردن روی پنجره):", "info")
+        self.log(filename, "info")
+        self.log("-" * 50, "muted")
         return getattr(event, "action", None)
 
     def show_help(self):
@@ -745,7 +775,7 @@ class PosterDownloaderApp:
         except Exception as e:
             self.log("خطای غیرمنتظره در پردازش:", "red")
             self.log(str(e), "red")
-            self.reset_ui()
+            self.reset_ui("عملیات ناموفق بود", "error")
 
     def start_download_thread(self):
         if self.is_downloading: return
@@ -776,8 +806,52 @@ class PosterDownloaderApp:
         threading.Thread(target=self._run_download, args=(opts,), daemon=True).start()
 
 # ===== 8. پردازش دانلود: پاک‌سازی، فیلم‌ها، بازیگران، بهینه‌سازی، گزارش (Download process) =====
+    @staticmethod
+    def _load_backup_file(json_path):
+        with open(json_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or not isinstance(data.get('media'), list):
+            raise ValueError("ساختار فایل پشتیبان نامعتبر است")
+        if 'actors' in data and not isinstance(data['actors'], list):
+            raise ValueError("ساختار فایل پشتیبان نامعتبر است")
+        has_actors = 'actors' in data
+        return data, list(data['media']), list(data.get('actors', [])), has_actors
+
+    @staticmethod
+    def _list_orphan_files(directory, expected_names):
+        if not os.path.exists(directory):
+            return []
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return []
+        return [
+            os.path.join(directory, name)
+            for name in names
+            if name.lower().endswith(('.jpg', '.png', '.jpeg')) and name not in expected_names
+        ]
+
+    def _confirm_from_worker(self, title, message, tone="warning", confirm_text="بله", cancel_text="لغو"):
+        # 🔧 v4.19.1: تأیید از Thread پس‌زمینه؛ دیالوگ فقط روی Main Thread باز می‌شود.
+        if threading.current_thread() is threading.main_thread():
+            return self._show_message_dialog(title, message, tone=tone,
+                                            confirm_text=confirm_text, cancel_text=cancel_text)
+        response = {"ok": False}
+        done = threading.Event()
+        self._enqueue_ui("confirm", title, message, tone, confirm_text, cancel_text, response, done)
+        done.wait()
+        return response["ok"]
+
     def download_process(self, opts):
-        json_path = opts['json_path']
+        # ✅ v4.19.1: اعتبارسنجی ساختار فایل قبل از هر کار (پوشه، لاگ، حذف یا دانلود)
+        try:
+            _data, media_list, actors_list, has_actors = self._load_backup_file(opts['json_path'])
+        except Exception as e:
+            self.log("خطا در خواندن فایل پشتیبان:", "red")
+            self.log(str(e), "red")
+            self.reset_ui("عملیات ناموفق بود", "error")
+            return
+
         script_dir = os.path.dirname(os.path.abspath(__file__))
         
         # 📂 مسیرهای جدید ساختاریافته
@@ -793,25 +867,6 @@ class PosterDownloaderApp:
         self.log("🚀 شروع پردازش هوشمند...")
         self.log("-" * 50)
         
-        # 🔧 ایجاد Session هوشمند با قابلیت 3 بار Retry برای رفع خطاهای لحظه‌ای اینترنت
-        session = requests.Session()
-        from requests.adapters import HTTPAdapter
-        from urllib3.util.retry import Retry
-        retries = Retry(total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504])
-        session.mount('http://', HTTPAdapter(max_retries=retries))
-        session.mount('https://', HTTPAdapter(max_retries=retries))
-        
-        try:
-            with open(json_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                media_list = data.get('media', [])
-                actors_list = data.get('actors', [])
-        except Exception as e:
-            self.log("خطا در خواندن فایل پشتیبان:", "red")
-            self.log(str(e), "red")
-            self.reset_ui()
-            return
-
         total_movies = len(media_list) if opts['download_movies'] else 0
         total_actors = len(actors_list) if opts['download_actors'] else 0
         
@@ -820,51 +875,86 @@ class PosterDownloaderApp:
         stats = {'md':0, 'ms':0, 'me':0, 'ad':0, 'as':0, 'ae':0, 'afd':0, 'afs':0, 'afe':0, 'deleted': 0,
                  'opt_done': 0, 'opt_skip': 0, 'opt_err': 0, 'opt_saved': 0}
 
-        # === 🧹 بخش پاکسازی پوسترهای یتیم ===
+        # === 🧹 بخش پاک‌سازی پوسترهای یتیم ===
         if opts['clean_orphans']:
             self.log("\n🗑️ در حال اسکن و پاکسازی پوسترهای یتیم...")
-            expected_movies = {"Without-Poster.jpg", "without-poster.jpg"}
-            expected_profiles = set()
-            expected_actor_films = set()
+            movie_orphans = []
+            profile_orphans = []
+            actor_film_orphans = []
 
-            for item in media_list:
-                imdb_id = item.get('imdbID')
-                internal_id = item.get('id')
-                filename = f"{imdb_id}.jpg" if imdb_id else f"local_{internal_id}.jpg"
-                expected_movies.add(filename)
-                
-            for actor in actors_list:
-                tmdb_id = actor.get('tmdbId')
-                actor_id = actor.get('id')
-                prof_filename = f"{tmdb_id}.jpg" if tmdb_id else f"local_actor_{actor_id}.jpg"
-                expected_profiles.add(prof_filename)
+            # اگر media خالی است، پوستر فیلم‌ها حذف نشوند
+            if media_list:
+                expected_movies = {"Without-Poster.jpg", "without-poster.jpg"}
+                for item in media_list:
+                    imdb_id = item.get('imdbID')
+                    internal_id = item.get('id')
+                    filename = f"{imdb_id}.jpg" if imdb_id else f"local_{internal_id}.jpg"
+                    expected_movies.add(filename)
+                movie_orphans = self._list_orphan_files(movies_dir, expected_movies)
 
-                for film in actor.get('filmography', []):
-                    film_tmdb = film.get('tmdbId')
-                    if film_tmdb:
-                        film_filename = f"{film_tmdb}.jpg"
-                    else:
-                        title_hash = hashlib.md5(film.get('title', '').encode('utf-8')).hexdigest()[:10]
-                        film_filename = f"film_{title_hash}.jpg"
-                    expected_actor_films.add(film_filename)
+            # اگر بخش actors وجود ندارد، پوسترهای بازیگران حذف نشوند
+            if has_actors:
+                expected_profiles = set()
+                expected_actor_films = set()
+                for actor in actors_list:
+                    tmdb_id = actor.get('tmdbId')
+                    actor_id = actor.get('id')
+                    prof_filename = f"{tmdb_id}.jpg" if tmdb_id else f"local_actor_{actor_id}.jpg"
+                    expected_profiles.add(prof_filename)
 
-            def clean_directory(directory, expected_set):
-                del_count = 0
-                if os.path.exists(directory):
-                    for f in os.listdir(directory):
-                        if f.lower().endswith(('.jpg', '.png', '.jpeg')) and f not in expected_set:
+                    for film in actor.get('filmography', []):
+                        film_tmdb = film.get('tmdbId')
+                        if film_tmdb:
+                            film_filename = f"{film_tmdb}.jpg"
+                        else:
+                            title_hash = hashlib.md5(film.get('title', '').encode('utf-8')).hexdigest()[:10]
+                            film_filename = f"film_{title_hash}.jpg"
+                        expected_actor_films.add(film_filename)
+                profile_orphans = self._list_orphan_files(actor_profiles_dir, expected_profiles)
+                actor_film_orphans = self._list_orphan_files(actor_films_dir, expected_actor_films)
+
+            total_orphans = len(movie_orphans) + len(profile_orphans) + len(actor_film_orphans)
+            if total_orphans == 0:
+                self.log("فایل یتیمی برای حذف پیدا نشد.")
+            else:
+                confirm_message = (
+                    f"تعداد پوسترهای یتیم: {total_orphans}\n"
+                    f"پوستر فیلم‌ها و سریال‌ها: {len(movie_orphans)}\n"
+                    f"عکس پروفایل بازیگران: {len(profile_orphans)}\n"
+                    f"پوستر فیلموگرافی: {len(actor_film_orphans)}\n\n"
+                    "آیا حذف شوند؟"
+                )
+                if self._confirm_from_worker("تأیید حذف پوسترهای یتیم", confirm_message,
+                                              tone="warning", confirm_text="بله، حذف کن"):
+                    deleted = 0
+                    for files in (movie_orphans, profile_orphans, actor_film_orphans):
+                        for path in files:
                             try:
-                                os.remove(os.path.join(directory, f))
-                                del_count += 1
-                            except: pass
-                return del_count
-
-            stats['deleted'] += clean_directory(movies_dir, expected_movies)
-            stats['deleted'] += clean_directory(actor_profiles_dir, expected_profiles)
-            stats['deleted'] += clean_directory(actor_films_dir, expected_actor_films)
-            
-            self.log(f"🧹 نتیجه: {stats['deleted']} فایل اضافی حذف شد.")
+                                os.remove(path)
+                                deleted += 1
+                            except OSError:
+                                pass
+                    stats['deleted'] += deleted
+                    self.log(f"🧹 نتیجه: {deleted} فایل اضافی حذف شد.")
+                else:
+                    self.log("پاکسازی پوسترهای یتیم لغو شد.")
             self.log("-" * 50)
+
+        # 🔧 ایجاد Session فقط وقتی دانلودی لازم است (حذف/بهینه‌سازی نیازی به شبکه ندارند)
+        session = None
+        need_movie_download = opts['download_movies'] and media_list
+        need_actor_download = (
+            opts['download_actors'] and actors_list
+            and (opts['download_actor_photos'] or opts['download_actor_films'])
+        )
+        if need_movie_download or need_actor_download:
+            session = requests.Session()
+            from requests.adapters import HTTPAdapter
+            from urllib3.util.retry import Retry
+            retries = Retry(total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504])
+            session.mount('http://', HTTPAdapter(max_retries=retries))
+            session.mount('https://', HTTPAdapter(max_retries=retries))
+
         total_items = total_movies + total_actors
         current_item = 0
 
@@ -1017,12 +1107,13 @@ class PosterDownloaderApp:
         self._show_message_dialog("پایان", msg, tone="success")
 
 # ===== 9. بازنشانی UI (Reset UI) =====
-    def reset_ui(self):
+    def reset_ui(self, status_text="عملیات پایان یافت", tone="success"):
         self.is_downloading = False
         # 🔧 v4.19.0: reset از داخل download_process (Thread پس‌زمینه) هم صدا زده می‌شود؛
         # is_downloading متغیر سادهٔ پایتونی است و مستقیم ست می‌شود، ولی تغییر ویجت‌ها
         # به صف UI سپرده می‌شود تا روی Main Thread انجام شود.
-        self._enqueue_ui("reset")
+        # 🔧 v4.19.1: وضعیت/رنگ success دیگر در رویداد reset ثابت نیست؛ خطاها قرمز می‌مانند.
+        self._enqueue_ui("reset", status_text, tone)
 
 # ===== 10. اجرای برنامه (Entry point) =====
 if __name__ == "__main__":

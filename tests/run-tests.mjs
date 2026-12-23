@@ -1009,8 +1009,8 @@ function testPosterAppQueuePump() {
   const runEnd = runStart === -1 ? -1 : py.indexOf('\n    def ', runStart + 10);
   if (runStart === -1 || runEnd === -1) throw new Error('poster_app.py: _run_download پیدا نشد (v4.19.0)');
   const runSrc = py.slice(runStart, runEnd);
-  if (!/try:\s*\n\s*self\.download_process\(opts\)/.test(runSrc) || !/except Exception as e:/.test(runSrc) || !/self\.reset_ui\(\)/.test(runSrc)) {
-    throw new Error('poster_app.py: _run_download باید خطای غیرمنتظره را بگیرد و UI را reset کند (v4.19.0)');
+  if (!/try:\s*\n\s*self\.download_process\(opts\)/.test(runSrc) || !/except Exception as e:/.test(runSrc) || !/self\.reset_ui\(/.test(runSrc)) {
+    throw new Error('poster_app.py: _run_download باید خطای غیرمنتظره را بگیرد و UI را reset کند (v4.19.1)');
   }
   if (!/self\._enqueue_ui\("log",/.test(py) || !/self\._enqueue_ui\("progress",/.test(py) || !/self\._enqueue_ui\("status",/.test(py)) {
     throw new Error('poster_app.py: log/progress/status باید از صف UI عبور کنند (v4.19.0)');
@@ -1062,7 +1062,10 @@ function testPosterAppModernLayout() {
     'def _show_message_dialog(self, title, message, tone="info", confirm_text="باشه", cancel_text=None):',
     'win.wait_window()',
     'btn_cancel.pack(side="left")',
-    'win.bind("<Return>", lambda _e: focus_button.invoke())'
+    'win.bind("<Return>", lambda _e: focus_button.invoke())',
+    'def _load_backup_file(json_path):',
+    'def _confirm_from_worker(self, title, message, tone="warning", confirm_text="بله", cancel_text="لغو"):',
+    'def reset_ui(self, status_text="عملیات پایان یافت", tone="success"):'
   ];
   for (const needle of required) {
     if (!py.includes(needle)) throw new Error(`poster_app.py: طراحی تازهٔ پنل ناقص است — «${needle}» پیدا نشد (v4.19.0)`);

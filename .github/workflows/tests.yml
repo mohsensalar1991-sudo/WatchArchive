@@ -25,6 +25,10 @@ jobs:
           node --check ui.js
           node --check tests/run-tests.mjs
       - name: Python syntax check
-        run: python3 -m py_compile poster_app.py
+        run: |
+          python3 -m py_compile poster_app.py
+          python3 -m py_compile tests/test_poster_app_behavior.py
       - name: Run tests
         run: node tests/run-tests.mjs
+      - name: Run poster_app behavior tests
+        run: python3 tests/test_poster_app_behavior.py
