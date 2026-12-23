@@ -121,7 +121,7 @@ class PosterDownloaderApp:
         self._sync_actor_children()
 
         if not REQUESTS_INSTALLED:
-            messagebox.showerror("خطای مهم", "کتابخانه 'requests' نصب نیست!")
+            messagebox.showerror("خطای مهم", "کتابخانهٔ لازم نصب نیست:\nrequests")
             self.btn_start.config(state="disabled")
 
         if not PIL_INSTALLED:
@@ -129,12 +129,12 @@ class PosterDownloaderApp:
             self.optimize_posters.set(False)
             messagebox.showwarning(
                 "قابلیت غیرفعال",
-                "کتابخانه 'Pillow' نصب نیست، به همین دلیل قابلیت «فشرده‌سازی پوسترهای حجیم» غیرفعال شد.\n"
-                "برای فعال‌سازی، این دستور را در ترمینال اجرا کنید:\n\npip install Pillow"
+                "کتابخانهٔ تصویر نصب نیست، به همین دلیل قابلیت «فشرده‌سازی پوسترهای حجیم» غیرفعال شد.\n"
+                "برای فعال‌سازی این دستور را در ترمینال اجرا کن:\npip install Pillow"
             )
 
         self._start_ui_pump()
-        self.log("برنامه آماده است. یک فایل بک‌آپ JSON انتخاب کن.", "muted")
+        self.log("برنامه آماده است. یک فایل پشتیبان انتخاب کن.", "muted")
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
 
     def _center_window(self, width, height):
@@ -228,7 +228,7 @@ class PosterDownloaderApp:
 
         tk.Label(side, text="فایل بک‌آپ", bg=panel, fg=fg,
                  font=("Segoe UI", 11, "bold"), anchor="e").pack(fill="x")
-        tk.Label(side, text="فایل JSON خروجی WatchArchive", bg=panel, fg=muted,
+        tk.Label(side, text="فایل پشتیبان خروجی برنامه", bg=panel, fg=muted,
                  font=("Segoe UI", 8), anchor="e").pack(fill="x", pady=(2, 0))
 
         self.file_entry = tk.Entry(side, textvariable=self.file_path, state="readonly",
@@ -253,10 +253,13 @@ class PosterDownloaderApp:
         self.chk_clean = self._add_option_row(side, "حذف پوسترهای یتیم", self.clean_orphans)
         self.chk_optimize = self._add_option_row(side, "فشرده‌سازی پوسترهای حجیم", self.optimize_posters)
 
-        dnd_hint = ("فایل JSON را می‌توانی روی پنجره رها کنی (Drag & Drop).\n"
-                    if self.dnd_ready else "برای Drag & Drop: pip install tkinterdnd2\n")
-        tk.Label(side, text="پوسترها در data/posters و تصاویر بازیگران در دو پوشهٔ جدا ذخیره می‌شوند.\n"
-                            "فشرده‌سازی: عرض بیش از 1000px یا حجم بیش از 1MB.\n" + dnd_hint,
+        if self.dnd_ready:
+            dnd_hint = "فایل را می‌توانی روی پنجره رها کنی.\n"
+        else:
+            dnd_hint = "برای رهاکردن فایل روی پنجره (اختیاری):\n"
+        tk.Label(side, text="پوسترها و تصاویر بازیگران در دو پوشهٔ جدا ذخیره می‌شوند.\n"
+                            "فشرده‌سازی: عرض بیش از ۱۰۰۰ پیکسل یا حجم بیش از ۱ مگابایت.\n"
+                            + dnd_hint + ("" if self.dnd_ready else "pip install tkinterdnd2"),
                  bg=panel, fg=muted, font=("Segoe UI", 8), justify="right",
                  anchor="e", wraplength=300).pack(fill="x", pady=(12, 0))
 
@@ -437,7 +440,7 @@ class PosterDownloaderApp:
             title="ذخیره گزارش",
             defaultextension=".txt",
             initialfile=f"watcharchive-posters-log-{time.strftime('%Y%m%d-%H%M%S')}.txt",
-            filetypes=(("Text Files", "*.txt"), ("All Files", "*.*")),
+            filetypes=(("فایل متنی", "*.txt"), ("همهٔ فایل‌ها", "*.*")),
         )
         if not filename:
             return
@@ -474,13 +477,15 @@ class PosterDownloaderApp:
 
 # ===== 5. انتخاب فایل و راهنما (File picker & help) =====
     def browse_file(self):
-        filename = filedialog.askopenfilename(title="انتخاب فایل JSON", filetypes=(("JSON Files", "*.json"), ("All Files", "*.*")))
+        filename = filedialog.askopenfilename(title="انتخاب فایل پشتیبان",
+                                               filetypes=(("فایل پشتیبان", "*.json"), ("همهٔ فایل‌ها", "*.*")))
         if filename:
             self.file_path.set(filename)
             if REQUESTS_INSTALLED:
                 self.btn_start.config(state="normal")
                 self.lbl_status.config(text="آماده برای دانلود", foreground=UI_THEME["info"])
-            self.log(f"فایل انتخاب شد: {filename}", "info")
+            self.log("فایل انتخاب شد:", "info")
+            self.log(filename, "info")
             self.log("-" * 50, "muted")
 
     def _on_drop_files(self, event):
@@ -498,29 +503,82 @@ class PosterDownloaderApp:
             if REQUESTS_INSTALLED:
                 self.btn_start.config(state="normal")
                 self.lbl_status.config(text="آماده برای دانلود", foreground=UI_THEME["info"])
-            self.log(f"فایل انتخاب شد (Drag & Drop): {filename}", "info")
+            self.log("فایل انتخاب شد (رهاکردن روی پنجره):", "info")
+            self.log(filename, "info")
             self.log("-" * 50, "muted")
         return getattr(event, "action", None)
 
     def show_help(self):
-        msg = ("✅ راهنمای استفاده:\n\n"
-               "1. فایل بک‌آپ JSON آرشیو را انتخاب کنید.\n"
-               "2. تیک بخش‌های مورد نظر را بزنید.\n"
-               "3. شروع دانلود را بزنید.\n"
-               "4. اگر tkinterdnd2 نصب باشد، فایل JSON را می‌توانید روی پنجره رها کنید.\n\n"
-               "📁 ساختار جدید پوشه‌ها:\n"
-               "• data/posters/                → پوستر فیلم‌های آرشیو\n"
-               "• data/actor-posters/profiles/ → عکس پروفایل بازیگران\n"
-               "• data/actor-posters/movie-posters/ → پوستر فیلم‌های فیلموگرافی\n\n"
-               "📉 فشرده‌سازی پوسترهای حجیم:\n"
-               "این گزینه تمام پوسترهای موجود در هر سه پوشه بالا را اسکن می‌کند\n"
-               "(نه فقط موارد تازه دانلودشده) و برای هر پوستر:\n"
-               "  • اگر عرض تصویر بیشتر از 1000 پیکسل باشد، آن را به 1000px کاهش می‌دهد.\n"
-               "  • اگر حجم فایل بیشتر از 1 مگابایت باشد، با کاهش تدریجی کیفیت JPEG\n"
-               "    (حداکثر تا کیفیت 60٪) حجم را تا حد امکان به حدود 1MB می‌رساند.\n"
-               "  • پوسترهایی که از قبل مناسب باشند دست‌نخورده باقی می‌مانند.\n"
-               "نیازمند کتابخانه Pillow است (pip install Pillow).")
-        messagebox.showinfo("راهنما", msg)
+        # 🔧 v4.19.0: پنجرهٔ راهنمای سفارشی، راست‌چین و هم‌تم با برنامه (جای messagebox چپ‌چین)
+        t = UI_THEME
+        win = tk.Toplevel(self.root)
+        win.title("راهنما")
+        win.configure(bg=t["bg"])
+        win.transient(self.root)
+        self.root.update_idletasks()
+        win.geometry(f"720x640+{max(0, self.root.winfo_rootx() + 80)}+{max(0, self.root.winfo_rooty() + 40)}")
+        win.minsize(520, 420)
+
+        card = tk.Frame(win, bg=t["panel"], highlightbackground=t["border"], highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=20, pady=20)
+        tk.Label(card, text="راهنمای استفاده", bg=t["panel"], fg=t["text"],
+                 font=("Segoe UI", 14, "bold"), anchor="e").pack(fill="x", padx=18, pady=(16, 8))
+        tk.Frame(card, bg=t["border"], height=1).pack(fill="x", padx=18)
+
+        body = tk.Frame(card, bg=t["panel"])
+        body.pack(fill="both", expand=True, padx=12, pady=12)
+        help_text = tk.Text(body, bg="#0c0f14", fg=t["text"], font=("Segoe UI", 11),
+                            relief="flat", wrap="word", padx=14, pady=12, highlightthickness=1,
+                            highlightbackground=t["border"], highlightcolor=t["accent"],
+                            selectbackground="#334155")
+        scroll = ttk.Scrollbar(body, orient="vertical", command=help_text.yview,
+                                style="Dark.Vertical.TScrollbar")
+        help_text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="left", fill="y")
+        help_text.pack(side="left", fill="both", expand=True)
+
+        help_text.tag_configure("rtl", justify="right", spacing1=5, spacing3=5, rmargin=10)
+        help_text.tag_configure("head", font=("Segoe UI", 12, "bold"), foreground=t["accent"])
+        help_text.tag_configure("path", foreground=t["info"])
+
+        help_text.insert("end", "گام‌های استفاده\n", ("rtl", "head"))
+        help_text.insert("end", "۱. یک فایل پشتیبان انتخاب کن.\n", "rtl")
+        help_text.insert("end", "۲. بخش‌های موردنظر را تیک بزن.\n", "rtl")
+        help_text.insert("end", "۳. دکمهٔ شروع دانلود را بزن.\n", "rtl")
+        help_text.insert("end", "۴. اگر بستهٔ رهاکردن فایل نصب باشد، فایل را می‌توانی روی پنجره رها کنی.\n\n", "rtl")
+        help_text.insert("end", "پوشه‌های خروجی\n", ("rtl", "head"))
+        help_text.insert("end", "پوستر فیلم‌ها و سریال‌ها:\n", "rtl")
+        help_text.insert("end", "data/posters\n", ("rtl", "path"))
+        help_text.insert("end", "عکس پروفایل بازیگران:\n", "rtl")
+        help_text.insert("end", "data/actor-posters/profiles\n", ("rtl", "path"))
+        help_text.insert("end", "پوستر فیلموگرافی:\n", "rtl")
+        help_text.insert("end", "data/actor-posters/movie-posters\n\n", ("rtl", "path"))
+        help_text.insert("end", "فشرده‌سازی پوسترهای حجیم\n", ("rtl", "head"))
+        help_text.insert("end", "تمام پوسترهای سه پوشهٔ بالا اسکن می‌شوند، نه فقط موارد تازه.\n", "rtl")
+        help_text.insert("end", "اگر عرض تصویر بیشتر از ۱۰۰۰ پیکسل باشد، به ۱۰۰۰ پیکسل کاهش پیدا می‌کند.\n", "rtl")
+        help_text.insert("end", "اگر حجم فایل بیشتر از ۱ مگابایت باشد، کیفیت تصویر تا ۶۰ درصد کم می‌شود.\n", "rtl")
+        help_text.insert("end", "پوسترهای مناسب دست‌نخورده می‌مانند.\n\n", "rtl")
+        help_text.insert("end", "نیازها\n", ("rtl", "head"))
+        help_text.insert("end", "برای دانلود و ذخیرهٔ تصاویر:\n", "rtl")
+        help_text.insert("end", "requests\n", ("rtl", "path"))
+        help_text.insert("end", "برای فشرده‌سازی پوسترها:\n", "rtl")
+        help_text.insert("end", "Pillow\n", ("rtl", "path"))
+        help_text.insert("end", "برای رهاکردن فایل روی پنجره (اختیاری):\n", "rtl")
+        help_text.insert("end", "tkinterdnd2\n", ("rtl", "path"))
+        help_text.insert("end", "دستور نصب:\n", "rtl")
+        help_text.insert("end", "pip install requests Pillow tkinterdnd2\n", ("rtl", "path"))
+        help_text.config(state="disabled")
+        help_text.see("1.0")
+
+        btn_close = ttk.Button(card, text="بستن", style="Secondary.TButton", command=win.destroy)
+        btn_close.pack(anchor="e", padx=18, pady=(0, 16))
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.update_idletasks()
+        try:
+            win.grab_set()
+        except tk.TclError:
+            pass
+        win.focus_set()
 
 # ===== 6. آدرس بهینه و بهینه‌سازی تصویر (Optimized URL & image optimizer) =====
     def get_optimized_url(self, url, url_type="movie"):
@@ -664,7 +722,8 @@ class PosterDownloaderApp:
                 media_list = data.get('media', [])
                 actors_list = data.get('actors', [])
         except Exception as e:
-            self.log(f"❌ خطا در فایل JSON: {e}", "red")
+            self.log("خطا در خواندن فایل پشتیبان:", "red")
+            self.log(str(e), "red")
             self.reset_ui()
             return
 
@@ -777,7 +836,9 @@ class PosterDownloaderApp:
                             res = session.get(opt_url, timeout=15)
                             if res.status_code == 200 and self._is_image_response(res):
                                 with open(file_path, 'wb') as f: f.write(res.content)
-                                stats['ad'] += 1; self.log(f"✅ پروفایل: {actor_name}")
+                                stats['ad'] += 1
+                                self.log("پروفایل ذخیره شد:", "success")
+                                self.log(actor_name, "success")
                             else: stats['ae'] += 1
                         except Exception as e: stats['ae'] += 1
                 else:
@@ -812,7 +873,7 @@ class PosterDownloaderApp:
         # === ۳. بهینه‌سازی حجم پوسترها (عرض > 1000px یا حجم > 1MB) ===
         if opts['optimize_posters']:
             if not PIL_INSTALLED:
-                self.log("\n⚠️ کتابخانه Pillow نصب نیست؛ مرحله بهینه‌سازی رد شد.")
+                self.log("\nکتابخانهٔ تصویر نصب نیست؛ مرحلهٔ بهینه‌سازی رد شد.")
             else:
                 self.log("\n📉 بهینه‌سازی پوسترها (اسکن کامل پوشه‌ها، نه فقط موارد جدید)...")
 
@@ -837,7 +898,8 @@ class PosterDownloaderApp:
                         stats['opt_skip'] += 1
                     else:
                         stats['opt_err'] += 1
-                        self.log(f"❌ خطا در بهینه‌سازی: {os.path.basename(fpath)}")
+                        self.log("خطا در بهینه‌سازی:", "red")
+                        self.log(os.path.basename(fpath), "red")
 
                 self.log(f"📉 نتیجه: {stats['opt_done']} فایل بهینه شد | {stats['opt_skip']} نیازی نبود | {stats['opt_err']} خطا")
                 self.log(f"💾 فضای آزاد شده: {stats['opt_saved'] / 1024 / 1024:.1f} مگابایت")
@@ -852,7 +914,7 @@ class PosterDownloaderApp:
             if opts['download_actor_films']: self.log(f"🎞️ فیلموگرافی: ✅{stats['afd']} | ⏭️{stats['afs']} | ❌{stats['afe']}")
         if opts['clean_orphans']: self.log(f"🧹 پاکسازی: {stats['deleted']} فایل یتیم حذف شد.")
         if opts['optimize_posters'] and PIL_INSTALLED:
-            self.log(f"📉 بهینه‌سازی: ✅{stats['opt_done']} | ⏭️{stats['opt_skip']} | ❌{stats['opt_err']} | 💾{stats['opt_saved']/1024/1024:.1f}MB آزاد شد")
+            self.log(f"📉 بهینه‌سازی: ✅{stats['opt_done']} | ⏭️{stats['opt_skip']} | ❌{stats['opt_err']} | 💾{stats['opt_saved']/1024/1024:.1f} مگابایت آزاد شد")
         
         total_ok = stats['md'] + stats['ad'] + stats['afd']
         total_err = stats['me'] + stats['ae'] + stats['afe']
@@ -860,7 +922,7 @@ class PosterDownloaderApp:
         msg = f"عملیات تمام شد.\n✅ جدید: {total_ok}\n❌ خطا: {total_err}"
         if opts['clean_orphans']: msg += f"\n🧹 حذف شده: {stats['deleted']}"
         if opts['optimize_posters'] and PIL_INSTALLED:
-            msg += f"\n📉 بهینه شده: {stats['opt_done']} (آزاد شده: {stats['opt_saved']/1024/1024:.1f}MB)"
+            msg += f"\n📉 بهینه شده: {stats['opt_done']} (آزاد شده: {stats['opt_saved']/1024/1024:.1f} مگابایت)"
         # 🔧 v4.19.0: پایان و پیام از صف UI روی Main Thread اجرا می‌شوند
         # (اول reset، بعد پنجرهٔ پایان — بدون هیچ Tk از Thread پس‌زمینه).
         self.reset_ui()

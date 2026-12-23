@@ -1063,6 +1063,22 @@ function testPosterAppModernLayout() {
   if (dndInitIdx === -1 || widgetsInitIdx === -1 || dndInitIdx > widgetsInitIdx) {
     throw new Error('poster_app.py: self.dnd_ready باید قبل از create_widgets مقداردهی شود (v4.19.0)');
   }
+  const helpStart = py.indexOf('def show_help(');
+  const helpEnd = helpStart === -1 ? -1 : py.indexOf('\n    def ', helpStart + 10);
+  if (helpStart === -1 || helpEnd === -1) throw new Error('poster_app.py: show_help پیدا نشد (v4.19.0)');
+  const helpSrc = py.slice(helpStart, helpEnd);
+  if (!/tk\.Toplevel\(self\.root\)/.test(helpSrc)) {
+    throw new Error('poster_app.py: راهنما باید پنجرهٔ سفارشی tk.Toplevel داشته باشد (v4.19.0)');
+  }
+  if (/messagebox\./.test(helpSrc)) {
+    throw new Error('poster_app.py: راهنما دیگر نباید از messagebox چپ‌چین استفاده کند (v4.19.0)');
+  }
+  if (!/help_text\.tag_configure\("rtl", justify="right"/.test(helpSrc)) {
+    throw new Error('poster_app.py: متن راهنما باید راست‌چین باشد (v4.19.0)');
+  }
+  if (/self\.log\([^\n]*(?:JSON|Pillow|Drag & Drop|requests)[^\n]*\)/.test(py)) {
+    throw new Error('poster_app.py: متن لاگ نباید فارسی و انگلیسی را در یک خط قاطی کند (v4.19.0)');
+  }
 }
 
 function testEscapeClosesTopOverlay() {
