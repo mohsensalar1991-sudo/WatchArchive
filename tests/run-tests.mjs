@@ -25,7 +25,8 @@
 // 17. تست‌های v4.18.5 — جای بلوک‌های core.js (v4.18.5 test)
 // 18. تست‌های v4.18.6 — مرتب‌سازی index.html (v4.18.6 tests)
 // 19. تست‌های v4.18.7 — مرتب‌سازی poster_app.py (v4.18.7 tests)
-// 20. اجرای تست‌ها و خلاصه (Run & summary)
+// 20. تست‌های v4.18.9 — حذف کد مرده hexToRgba (Dead code removal)
+// 21. اجرای تست‌ها و خلاصه (Run & summary)
 // TOC
 
 // ===== 1. سربرگ و ورودی‌ها (Header & imports) =====
@@ -1203,7 +1204,7 @@ function testUiJsBlocksInRightSections() {
 // ===== 16. تست‌های v4.18.4 — مرتب‌سازی core.js (v4.18.4 tests) =====
 // ── تست‌ها (v4.18.4 — مرتب‌سازی core.js) ─────────────────────
 
-const CORE_JS_FUNCTIONS = ['_dateLocale', 'fmtDate', 'fmtNum', 'sanitizeSetting', 'itemMatchesYearFilter', 'itemMatchesCountryFilter', 'showToast', 'logUpdate', 'loadUpdateLogs', '_msgEscape', '_msgBox', '_msgWire', 'showOverlayMessage', 'showCustomAlert', 'showCustomConfirm', 'showCustomPrompt', '_initErrorBoundary', '_showStatusReport', '_probeHost', 'lockUI', 'unlockUI', 'showImportChoiceOverlay', 'normalizeCountries', 'escapeHtml', 'emptyStateHtml', 'sanitizeUrl', 'hasImdbRating', 'imdbRatingText', 'debounce', 'setupGlobalEventListeners', '_applyAppearanceClasses', 'loadSettings', 'saveSettingsToStorage', 'loadSettingsFromDB', 'applyTheme', 'renderThemeSelector', 'updateHealthStats', 'loadData', 'loadCollectionsData', 'loadActorsData', 'saveData', 'refreshCurrentTab', 'moveItemToTrash', 'normalizeString', 'getSearchMatchScore', 'filterAndRankBySearch', 'extractTitleAndYear', 'fetchMetadata', 'fetchOmdbData', 'fetchTmdbData', 'populateFormWithData', 'mapGenres', 'setupInfiniteScroll', 'triggerLoadForId', '_clearBatchTracking', 'collapseBatch', 'expandBatch', '_getWindowingObserver', '_safeRenderItemCard', 'loadNextBatch', 'executeImport', '_tmdbFallbackSearch', '_applyTmdbDetails', '_bgFetch', '_classifyUpdateError', '_updateFailReason', '_isCoolingDown', 'runBackgroundUpdate', 'fetchActorFullData', 'runActorBackgroundUpdate', 'sortLibrary', 'hexToRgba', 'setupTabs', 'renderGenreCheckboxes', 'renderGenreFilterOptions', 'renderCountryFilterOptions', 'setupFormListeners', 'syncFilterUI', '_trashRetentionMs', 'countTrashOlderThan', 'cleanupTrash', 'pruneUpdateLogs', 'syncAppVersionToHeader'];
+const CORE_JS_FUNCTIONS = ['_dateLocale', 'fmtDate', 'fmtNum', 'sanitizeSetting', 'itemMatchesYearFilter', 'itemMatchesCountryFilter', 'showToast', 'logUpdate', 'loadUpdateLogs', '_msgEscape', '_msgBox', '_msgWire', 'showOverlayMessage', 'showCustomAlert', 'showCustomConfirm', 'showCustomPrompt', '_initErrorBoundary', '_showStatusReport', '_probeHost', 'lockUI', 'unlockUI', 'showImportChoiceOverlay', 'normalizeCountries', 'escapeHtml', 'emptyStateHtml', 'sanitizeUrl', 'hasImdbRating', 'imdbRatingText', 'debounce', 'setupGlobalEventListeners', '_applyAppearanceClasses', 'loadSettings', 'saveSettingsToStorage', 'loadSettingsFromDB', 'applyTheme', 'renderThemeSelector', 'updateHealthStats', 'loadData', 'loadCollectionsData', 'loadActorsData', 'saveData', 'refreshCurrentTab', 'moveItemToTrash', 'normalizeString', 'getSearchMatchScore', 'filterAndRankBySearch', 'extractTitleAndYear', 'fetchMetadata', 'fetchOmdbData', 'fetchTmdbData', 'populateFormWithData', 'mapGenres', 'setupInfiniteScroll', 'triggerLoadForId', '_clearBatchTracking', 'collapseBatch', 'expandBatch', '_getWindowingObserver', '_safeRenderItemCard', 'loadNextBatch', 'executeImport', '_tmdbFallbackSearch', '_applyTmdbDetails', '_bgFetch', '_classifyUpdateError', '_updateFailReason', '_isCoolingDown', 'runBackgroundUpdate', 'fetchActorFullData', 'runActorBackgroundUpdate', 'sortLibrary', 'setupTabs', 'renderGenreCheckboxes', 'renderGenreFilterOptions', 'renderCountryFilterOptions', 'setupFormListeners', 'syncFilterUI', '_trashRetentionMs', 'countTrashOlderThan', 'cleanupTrash', 'pruneUpdateLogs', 'syncAppVersionToHeader'];
 const CORE_JS_WINDOW_EXPORTS = ['runSystemHealthCheck', 'saveDisplaySettings', 'saveAppearanceSettings', 'saveBehaviorSettings', 'saveApiKeys', 'saveDataSource', 'testApiConnection', 'saveUpdateSettings', 'getBgUpdateStatus', 'resetDailyUpdateCount', 'deleteItem', 'checkDuplicateSimple', 'handleTitleLiveCheck', 'fillFormFromSuggestion', 'exportData', 'importData', 'handleMasterSearch', 'clearGlobalSearch', 'setWatchlistFilter', 'filterByGenre', 'changeSort', 'collectionSortMode', 'applyCollectionSort', 'sortArrayForCollection', 'actorSortMode', 'applyActorSort'];
 const CORE_JS_STATE_NAMES = ['DB_NAME', 'DB_VERSION', 'APP_VERSION', 'APP_BUILD_DATE', 'APP_THEMES', 'DEFAULT_SETTINGS', 'db', 'mediaLibrary', 'collectionsLibrary', 'actorsLibrary', 'updateLogsCache', 'appSettings', 'SETTINGS_SCHEMA', 'SETTINGS_SECTIONS', 'currentSortMethod', 'currentGenreFilter', 'uiRatingFilter', 'currentCountryFilter', 'currentYearFilter', 'collectionsNavFilter', 'watchlistTypeFilter', 'isBulkMode', 'selectedItems', 'hasUnsavedChanges', 'filteredMovies', 'filteredSeries', 'filteredRewatch', 'filteredUnwatched', 'filteredNewSeasons', 'filteredCollectionItems', 'indices', 'WINDOWING_ENABLED', 'MAX_EXPANDED_BATCHES', '_renderedBatches', '_windowingObserver', 'genreMap', 'allGenres', '_MSG_TONES', '_UPDATE_COOLDOWN_MS', '_bgLastHost', '_bgUpdateRunning', '_bgActorUpdateRunning', 'ACTOR_POLITE_DELAY_MS', 'form', '_debouncedSearch'];
 
@@ -1286,7 +1287,6 @@ function testCoreJsBlocksInRightSections() {
     ['const _MSG_TONES = {', 8],
     ['function _initErrorBoundary() {', 9],
     ['function lockUI(message = ', 10],
-    ['function hexToRgba(hex, alpha) {', 11],
     ["document.addEventListener('DOMContentLoaded'", 12],
     ['function loadSettings() {', 13],
     ['async function loadData() {', 14],
@@ -1463,7 +1463,17 @@ function testRunTestsFileOrganized() {
   if (entries < 38) throw new Error(`tests/run-tests.mjs: تعداد ورودی‌های آرایهٔ tests از ۳۸ کمتر شد — الان ${entries} (v4.18.8)`);
 }
 
-// ===== 20. اجرای تست‌ها و خلاصه (Run & summary) =====
+// ===== 20. تست‌های v4.18.9 — حذف کد مرده hexToRgba (Dead code removal) =====
+// ── تست‌ها (v4.18.9 — حذف کد مرده hexToRgba) ──────────────────
+
+function testHexToRgbaRemoved() {
+  for (const f of ['core.js', 'ui.js', 'index.html', 'poster_app.py']) {
+    const src = readFileSync(path.join(rootDir, f), 'utf8');
+    if (/\bhexToRgba\b/.test(src)) throw new Error(`${f}: hexToRgba باید حذف شده باشد — هنوز تعریف/استفاده شده (v4.18.9)`);
+  }
+}
+
+// ===== 21. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
@@ -1504,7 +1514,8 @@ const tests = [
   ['index.html: هیچ id حذف/عوض نشده (۱۹۶ id + فهرست حیاتی)', testIndexHtmlIdsPreserved],
   ['poster_app.py: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.7)', testPosterPyOrganized],
   ['poster_app.py: کلاس/متدها/پرچم‌ها بعد از بازچینش سر جایشان هستند', testPosterPyDeclarationsPreserved],
-  ['tests/run-tests.mjs: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.8)', testRunTestsFileOrganized]
+  ['tests/run-tests.mjs: فهرست مطالب + سربرگ‌های یک‌دست + بخش‌های غیرخالی (بازچینش v4.18.8)', testRunTestsFileOrganized],
+  ['کد مرده: hexToRgba از core.js حذف شده و هیچ‌جا استفاده نمی‌شود (v4.18.9)', testHexToRgbaRemoved]
 ];
 
 let failed = 0;
