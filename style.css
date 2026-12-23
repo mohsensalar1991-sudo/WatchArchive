@@ -385,6 +385,8 @@ input:checked + .radio-label { color: white; font-weight: bold; }
 .add-title-field { position: relative; flex: 1 1 300px; }
 .add-narrow { flex: 0 0 132px; }
 .add-narrow input { text-align: center; }
+
+/* ===== 6. دکمه‌ها (Buttons) ===== */
 .ui-btn.add-submit { flex: 0 0 auto; padding: 0 30px; }
 
 /* --- خانواده‌ی .ui-btn (دکمه‌ی متنی گرد) --- */
