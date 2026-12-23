@@ -385,15 +385,7 @@ input:checked + .radio-label { color: white; font-weight: bold; }
 .add-title-field { position: relative; flex: 1 1 300px; }
 .add-narrow { flex: 0 0 132px; }
 .add-narrow input { text-align: center; }
-.add-submit { flex: 0 0 auto; padding: 0 30px; }
-
-/* ===== 6. دکمه‌ها (Buttons) ===== */
-.btn-submit { 
-    padding: var(--space-3) var(--space-4); background-color: var(--primary); color: white; 
-    border: none; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; flex-shrink: 0; 
-    transition: background-color var(--transition-fast);
-}
-.btn-submit:hover { background-color: var(--primary-hover); transform: translateY(-1px); box-shadow: var(--shadow-sm); } /* 🆕 v3.6.0 */
+.ui-btn.add-submit { flex: 0 0 auto; padding: 0 30px; }
 
 /* --- خانواده‌ی .ui-btn (دکمه‌ی متنی گرد) --- */
 .ui-btn { flex: 0 0 auto; height: 46px; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: var(--radius-pill); font-family: inherit; font-size: var(--font-size-base-alt); font-weight: bold; cursor: pointer; transition: filter var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast); }
@@ -732,11 +724,9 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
     transform: translateY(-50%);
     color: var(--text-muted); pointer-events: none;
 }
-.actor-add-btn { height: 42px; white-space: nowrap; flex-shrink: 0; }
 .actors-add-form .actors-input-wrapper input,
 .actors-add-form .actors-input-wrapper input:focus { height: 40px; padding: 0 44px 0 var(--space-4); background: transparent; border: 0; box-shadow: none; outline: 0; }
 .actors-add-form .actor-input-icon { left: auto; right: 16px; }
-.actors-add-form .actor-add-btn { height: 40px; border-radius: var(--radius-sm); }
 
 /* Filter bar */
 .actors-filter-bar {
@@ -784,7 +774,6 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
 .actor-search-result-info { flex: 1; }
 .actor-search-result-name { font-weight: bold; color: var(--text-main); font-size: var(--font-size-base); }
 .actor-search-result-known { font-size: var(--font-size-sm); color: var(--text-muted); margin-top: 2px; }
-.actor-confirm-btn { font-size: var(--font-size-sm); padding: var(--space-2) var(--space-3); flex-shrink: 0; }
 #actorSearchResults { position: absolute; top: 100%; right: 0; left: 0; z-index: var(--z-dropdown-md); margin-top: 5px; }
 
 /* Gender rows — دو رنگ ستون زیر، هم‌راستا با قرارداد رنگی اپ (آبی=فیلم/مرد، صورتی=سریال/زن) */
@@ -814,19 +803,9 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
     gap: var(--space-5);
 }
 
-/* Empty state */
-.actors-empty {
-    text-align: center; padding: 60px var(--space-5);
-    color: var(--text-muted); display: none;
-}
-.actors-empty i { display: block; margin-bottom: var(--space-4); }
-/* 🔧 v4.18.0 (تکمیل یکپارچه‌سازی): جای inline-styleهای استاتیک تب بازیگران.
-   انتخابگر `.actors-empty .actors-empty-icon` (0,2,0) عمداً از `.actors-empty i` (0,1,1) قوی‌تر است
-   تا margin-bottom مثل inline قبلی دقیقاً 15px بماند (نه var(--space-4)=16px). */
+/* Empty state → shared .es component (بند ۱۷) */
 .actors-title-icon { color: var(--watchlist-color); }
 .actors-search-icon { color: var(--text-muted); font-size: var(--font-size-sm-alt); }
-.actors-empty .actors-empty-icon { opacity: 0.2; margin-bottom: 15px; color: var(--watchlist-color); }
-.actors-empty-hint { font-size: var(--font-size-sm-alt); margin-top: 10px; display: block; }
 
 /* Individual actor card */
 .actor-card {
@@ -904,6 +883,7 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
     contain-intrinsic-size: auto 230px;
 }
 .actor-film-item:hover { transform: translateY(-4px); }
+.actor-film-item--clickable { cursor: pointer; }
 .actor-film-watched  { border-color: var(--success) !important; }
 .actor-film-watchlist{ border-color: var(--watchlist-color) !important; }
 .actor-film-new      { border-color: var(--border); opacity: 0.72; }
@@ -957,7 +937,11 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
 }
 .actor-film-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .actor-film-year { font-size: var(--font-size-xs); color: var(--text-muted); }
+.actor-film-type-icon { color: var(--movie-color); }
+.actor-film-type-icon--movie { color: var(--movie-color); }
+.actor-film-type-icon--series { color: var(--series-color); }
 .actor-film-imdb { color: var(--imdb-color); font-size: var(--font-size-xs); display: flex; align-items: center; gap: 2px; }
+.actor-film-mask { font-size: var(--font-size-2xs); margin-left: var(--space-1); }
 .actor-film-character { font-size: var(--font-size-xs); color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow: hidden; text-overflow: clip; }
 
 

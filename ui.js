@@ -3672,7 +3672,7 @@ function renderActorSearchResults(candidates) {
                 <div class="actor-search-result-name">${escapeHtml(person.name)}</div>
                 ${knownFor ? `<div class="actor-search-result-known">معروف به: ${escapeHtml(knownFor)}</div>` : ''}
             </div>
-            <button class="btn-submit actor-confirm-btn" data-actor-id="${person.id}" data-actor-name="${escapeHtml(person.name)}">
+            <button class="ui-btn ui-btn--primary ui-btn--sm actor-confirm-btn" data-actor-id="${person.id}" data-actor-name="${escapeHtml(person.name)}">
                 <i class="fas fa-plus"></i> افزودن
             </button>
         `;
@@ -3865,7 +3865,7 @@ function renderActorsTab() {
     if (!emptyState) return;
 
     if (actorsLibrary.length === 0) {
-        emptyState.style.display = 'block';
+        emptyState.style.display = 'flex';
         if (filterBar)  filterBar.style.display  = 'none';
         if (maleRow)    maleRow.style.display     = 'none';
         if (femaleRow)  femaleRow.style.display   = 'none';
@@ -4069,18 +4069,19 @@ function renderActorCard(actor, libIndex) {
         let statusClass = '';
         let statusPin = '';
         let clickPart   = '';
+        let clickClass  = '';
         let addBtnHtml  = '';
 
         if (film.libraryStatus === 'watched') {
             statusClass = 'actor-film-watched';
             statusPin = `<span class="actor-film-pin pin-watched" title="تماشا شده"><i class="fas fa-check"></i></span>`;
             // 🔧 Fix: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹)
-            if (film.libraryItem) clickPart = `data-action="preview-item" data-id="${film.libraryItem.id}" style="cursor:pointer;"`;
+            if (film.libraryItem) { clickPart = `data-action="preview-item" data-id="${film.libraryItem.id}"`; clickClass = ' actor-film-item--clickable'; }
         } else if (film.libraryStatus === 'watchlist') {
             statusClass = 'actor-film-watchlist';
             statusPin = `<span class="actor-film-pin pin-watchlist" title="در لیست تماشا"><i class="fas fa-bookmark"></i></span>`;
             // 🔧 Fix: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹)
-            if (film.libraryItem) clickPart = `data-action="preview-item" data-id="${film.libraryItem.id}" style="cursor:pointer;"`;
+            if (film.libraryItem) { clickPart = `data-action="preview-item" data-id="${film.libraryItem.id}"`; clickClass = ' actor-film-item--clickable'; }
         } else {
             statusClass = 'actor-film-new';
             // 🆕 v4.6.1: برچسب «ندیده‌ام» حذف شد — کم‌رنگیِ کارت (actor-film-new) کافیه و برای صدها اثر شلوغی می‌ساخت
@@ -4095,8 +4096,8 @@ function renderActorCard(actor, libIndex) {
         }
 
         const typeIcon = film.mediaType === 'movie'
-            ? `<i class="fas fa-film" style="color:var(--movie-color);" title="فیلم"></i>`
-            : `<i class="fas fa-tv"   style="color:var(--series-color);" title="سریال"></i>`;
+            ? `<i class="fas fa-film actor-film-type-icon actor-film-type-icon--movie" title="فیلم"></i>`
+            : `<i class="fas fa-tv actor-film-type-icon actor-film-type-icon--series" title="سریال"></i>`;
 
         const imdbScore = film.voteAverage > 0
             ? `<span class="actor-film-imdb"><i class="fab fa-imdb"></i> ${film.voteAverage.toFixed(1)}</span>`
@@ -4139,7 +4140,7 @@ function renderActorCard(actor, libIndex) {
                  onerror="if(this.getAttribute('data-remote')){ this.src=this.getAttribute('data-remote'); this.removeAttribute('data-remote'); } else { this.src='${fallbackImage}'; this.onerror=null; }"
                  alt="${escapeHtml(film.title)}" loading="lazy" decoding="async" draggable="false">`;
 
-        return `<div class="actor-film-item ${statusClass}" ${clickPart}>
+        return `<div class="actor-film-item ${statusClass}${clickClass}" ${clickPart}>
             <div class="actor-film-poster-wrap">
                 ${filmPosterHtml}
                 ${statusPin}
@@ -4155,7 +4156,7 @@ function renderActorCard(actor, libIndex) {
                     <span class="actor-film-year">${film.year || '---'}</span>
                     ${imdbScore}
                 </div>
-                ${charText ? `<div class="actor-film-character" title="نقش: ${escapeHtml(film.character)}"><i class="fas fa-mask" style="font-size:0.6rem; margin-left:3px;"></i>${charText}</div>` : ''}
+                ${charText ? `<div class="actor-film-character" title="نقش: ${escapeHtml(film.character)}"><i class="fas fa-mask actor-film-mask"></i>${charText}</div>` : ''}
             </div>
         </div>`;
     }).join('');

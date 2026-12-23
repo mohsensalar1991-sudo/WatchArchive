@@ -357,7 +357,7 @@ TOC -->
                     onkeydown="if(event.key==='Enter') searchAndAddActor()">
                 <i class="fas fa-user-plus actor-input-icon"></i>
             </div>
-            <button onclick="searchAndAddActor()" class="btn-submit actor-add-btn">
+            <button onclick="searchAndAddActor()" class="ui-btn ui-btn--primary ui-btn--sm actor-add-btn">
                 <i class="fas fa-search"></i> جستجو و افزودن
             </button>
         </div>
@@ -415,10 +415,10 @@ TOC -->
     <!-- بازیگران بدون جنسیت مشخص — در پس‌زمینه gender‌شان دریافت می‌شود -->
     <!-- این div مخفی است و فقط برای نگهداری reference باقی می‌ماند -->
     <!-- حالت خالی -->
-    <div id="actorsEmptyState" class="actors-empty">
-        <i class="fas fa-star fa-3x actors-empty-icon"></i>
-        <br>هنوز بازیگری اضافه نکرده‌اید.
-        <br><span class="actors-empty-hint">نام بازیگر مورد علاقه‌تان را در بالا جستجو کنید.</span>
+    <div id="actorsEmptyState" class="es es--sm">
+        <span class="es-icon"><i class="fas fa-star"></i></span>
+        <div class="es-title">هنوز بازیگری اضافه نکرده‌ای</div>
+        <div class="es-hint">نام بازیگر مورد علاقه‌ات را در بالا جستجو کن.</div>
     </div>
 </div>
 

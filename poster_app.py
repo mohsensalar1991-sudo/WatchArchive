@@ -221,11 +221,12 @@ class PosterDownloaderApp:
             return
         self.root.after(0, lambda: self.progress_var.set(value))
 
-    def _set_status(self, text, **kwargs):
+    def _set_status(self, text, force=False, **kwargs):
         # 🔧 Fix (Thread-Safety Bug): همان دلیل _set_progress — Label.config باید روی
         # Main Thread اجرا شود.
         # 🔧 v4.17.4 (نکتهٔ ۵): throttle — هر ۱۰۰ms (نه برای هر آیتم)
-        if not self._ui_update_due('_last_status_ts'):
+        # 🔧 v4.18.11: force=True برای نمایش قطعیِ آخرین وضعیت پیشرفت (مثلاً پایان عملیات)
+        if not force and not self._ui_update_due('_last_status_ts'):
             return
         self.root.after(0, lambda: self.lbl_status.config(text=text, **kwargs))
 
@@ -577,6 +578,7 @@ class PosterDownloaderApp:
 
         # === گزارش نهایی ===
         self._set_progress(100, force=True)
+        self._set_status("عملیات پایان یافت", force=True, foreground="green")
         self.log("\n" + "=" * 50 + "\n✅ پایان عملیات\n" + "=" * 50)
         if opts['download_movies']: self.log(f"🎬 فیلم‌ها: ✅{stats['md']} | ⏭️{stats['ms']} | ❌{stats['me']}")
         if opts['download_actors']:

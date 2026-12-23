@@ -37,7 +37,7 @@
 const DB_NAME = 'MyMediaArchiveDB_V2';
 const DB_VERSION = 4; // نسخه جدید — جدول settings اضافه شد
 const APP_VERSION = '4.18.10';
-const APP_BUILD_DATE = '2026-11-14'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
+const APP_BUILD_DATE = '2026-12-23'; // 🆕 v4.8.0: تاریخ ساخت (تولتیپ نسخه‌ی هدر + بخش «درباره»)
 
 // لیست تم‌های رنگی
 const APP_THEMES = {
@@ -2102,14 +2102,18 @@ window.importData = (input) => {
 async function executeImport(data, shouldReplace) {
     openOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
     try {
-        if (shouldReplace) {
-            await db.media.clear();
-            await db.collections.clear();
-            await db.actors.clear();
-            mediaLibrary = [];
-            collectionsLibrary = [];
-            actorsLibrary = [];
-            currentCollectionId = null;
+        // ✅ اعتبارسنجی کل فایل قبل از هر تغییر در DB یا RAM
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+            throw new Error('فرمت فایل صحیح نیست');
+        }
+        for (const key of ['collections', 'media', 'actors']) {
+            if (data[key] === undefined) continue;
+            if (!Array.isArray(data[key])) {
+                throw new Error(`فرمت فایل صحیح نیست: بخش «${key}» باید آرایه باشد`);
+            }
+            if (data[key].some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
+                throw new Error(`فرمت فایل صحیح نیست: آیتم نامعتبر در بخش «${key}»`);
+            }
         }
 
         // 🔧 v4.17.0 (باگ ۱۲+۱۳): تشخیص تکراری با Map در O(1) (به‌جای some + normalizeString در هر مقایسه)
@@ -2117,14 +2121,17 @@ async function executeImport(data, shouldReplace) {
         // 🔧 v4.17.1 (باگ ۱۴): این Map ها حالا شناسهٔ آیتم موجود را هم نگه می‌دارند تا صف تماشا به آن نگاشت شود
         const existingImdbIds = new Map();   // imdbID → شناسهٔ فعلی آیتم
         const existingTitleYears = new Map(); // «عنوان|سال» → شناسهٔ فعلی آیتم
-        mediaLibrary.forEach(m => {
-            if (m.imdbID && !existingImdbIds.has(m.imdbID)) existingImdbIds.set(m.imdbID, m.id);
-            const existingKey = normalizeString(m.title) + '|' + String(m.year || '').trim();
-            if (!existingTitleYears.has(existingKey)) existingTitleYears.set(existingKey, m.id);
-        });
         const colByName = new Map();
-        collectionsLibrary.forEach(c => { if (!colByName.has(c.name)) colByName.set(c.name, c.id); });
-        const seenActorTmdbIds = new Set(actorsLibrary.map(a => a.tmdbId));
+        const seenActorTmdbIds = new Set();
+        if (!shouldReplace) {
+            mediaLibrary.forEach(m => {
+                if (m.imdbID && !existingImdbIds.has(m.imdbID)) existingImdbIds.set(m.imdbID, m.id);
+                const existingKey = normalizeString(m.title) + '|' + String(m.year || '').trim();
+                if (!existingTitleYears.has(existingKey)) existingTitleYears.set(existingKey, m.id);
+            });
+            collectionsLibrary.forEach(c => { if (!colByName.has(c.name)) colByName.set(c.name, c.id); });
+            actorsLibrary.forEach(a => seenActorTmdbIds.add(a.tmdbId));
+        }
 
         const newCollections = [], newMedia = [], newActors = [];
         const collectionIdMap = {};
@@ -2132,6 +2139,12 @@ async function executeImport(data, shouldReplace) {
         const mediaIdMap = {};
 
         await db.transaction('rw', db.media, db.collections, db.actors, async () => {
+            // ✅ پاک‌سازی داخل همان تراکنش تا با هر خطا، کل دیتابیس rollback شود
+            if (shouldReplace) {
+                await db.media.clear();
+                await db.collections.clear();
+                await db.actors.clear();
+            }
 
             // --- ۱. بازگردانی کالکشن‌ها (قبل از فیلم‌ها) ---
             // نگاشت IDهای قدیمی به جدید برای جلوگیری از یتیم شدن فیلم‌ها
@@ -2146,11 +2159,12 @@ async function executeImport(data, shouldReplace) {
                     } else {
                         // اگر جدید بود، اضافه کن
                         const oldColId = col.id; // 🔧 Fix#1: ذخیره ID قدیم قبل از حذف
-                        delete col.id;
-                        const newId = await db.collections.add(col);
+                        const colToAdd = { ...col };
+                        delete colToAdd.id;
+                        const newId = await db.collections.add(colToAdd);
                         collectionIdMap[oldColId] = newId; // نگاشت صحیح ID قدیم به جدید
                         colByName.set(col.name, newId);
-                        newCollections.push({ id: newId, ...col });
+                        newCollections.push({ ...colToAdd, id: newId });
                     }
                 }
             }
@@ -2167,18 +2181,19 @@ async function executeImport(data, shouldReplace) {
                     else if (existingTitleYears.has(titleYearKey)) existingId = existingTitleYears.get(titleYearKey);
 
                     if (existingId === undefined) {
+                        const mediaToAdd = { ...item };
                         // اصلاح لینک‌های کالکشن‌ها با استفاده از نگاشت
-                        if (item.collectionIds && Array.isArray(item.collectionIds)) {
-                            item.collectionIds = item.collectionIds.map(oldId => collectionIdMap[oldId]).filter(Boolean);
+                        if (mediaToAdd.collectionIds && Array.isArray(mediaToAdd.collectionIds)) {
+                            mediaToAdd.collectionIds = mediaToAdd.collectionIds.map(oldId => collectionIdMap[oldId]).filter(Boolean);
                         }
 
-                        const oldMediaId = item.id; // 🔧 v4.17.1: شناسهٔ قدیم قبل از delete برای نگاشت صف تماشا
-                        delete item.id;
-                        const newId = await db.media.add(item);
-                        item.id = newId;
-                        newMedia.push(item);
+                        const oldMediaId = mediaToAdd.id; // 🔧 v4.17.1: شناسهٔ قدیم قبل از delete برای نگاشت صف تماشا
+                        delete mediaToAdd.id;
+                        const newId = await db.media.add(mediaToAdd);
+                        mediaToAdd.id = newId;
+                        newMedia.push(mediaToAdd);
                         if (oldMediaId !== undefined) mediaIdMap[oldMediaId] = newId;
-                        if (item.imdbID) existingImdbIds.set(item.imdbID, newId);
+                        if (mediaToAdd.imdbID) existingImdbIds.set(mediaToAdd.imdbID, newId);
                         existingTitleYears.set(titleYearKey, newId);
                     } else if (item.id !== undefined) {
                         mediaIdMap[item.id] = existingId; // تکراری — شناسهٔ قدیمش به آیتم موجود نگاشت می‌شود
@@ -2190,10 +2205,11 @@ async function executeImport(data, shouldReplace) {
             if (data.actors && Array.isArray(data.actors)) {
                 for (const actor of data.actors) {
                     if (!seenActorTmdbIds.has(actor.tmdbId)) {
-                        delete actor.id;
-                        const newId = await db.actors.add(actor);
-                        actor.id = newId;
-                        newActors.push(actor);
+                        const actorToAdd = { ...actor };
+                        delete actorToAdd.id;
+                        const newId = await db.actors.add(actorToAdd);
+                        actorToAdd.id = newId;
+                        newActors.push(actorToAdd);
                         seenActorTmdbIds.add(actor.tmdbId);
                     }
                 }
@@ -2201,9 +2217,16 @@ async function executeImport(data, shouldReplace) {
         });
 
         // ✅ فقط بعد از موفقیت تراکنش: RAM (اگر تراکنش خطا بدهد و rollback شود، RAM دست‌نخورده می‌ماند)
-        if (newCollections.length) collectionsLibrary.push(...newCollections);
-        if (newMedia.length) mediaLibrary.push(...newMedia);
-        if (newActors.length) actorsLibrary.push(...newActors);
+        if (shouldReplace) {
+            mediaLibrary = newMedia;
+            collectionsLibrary = newCollections;
+            actorsLibrary = newActors;
+            currentCollectionId = null;
+        } else {
+            if (newCollections.length) collectionsLibrary.push(...newCollections);
+            if (newMedia.length) mediaLibrary.push(...newMedia);
+            if (newActors.length) actorsLibrary.push(...newActors);
+        }
 
         // 🔧 v4.17.1 (باگ ۱۴): صف تماشا — شناسه‌های قدیم بک‌آپ به شناسه‌های فعلی نگاشت می‌شوند
         // (چون در ایمپورت هر آیتم id تازه از Dexie می‌گیرد). «جایگزینی»: صف نگاشت‌شده جای صف فعلی
@@ -2274,10 +2297,10 @@ async function _tmdbFallbackSearch(item) {
     // «Could not resolve tmdbId for Twin Peaks» (که یک عنوان کاملاً شناخته‌شده است)
     // گمراه‌کننده باشد — به‌احتمال زیاد آنجا یک خطای HTTP موقت رخ داده بوده، نه اینکه
     // TMDB واقعاً نتیجه‌ای نداشته. الان: فقط حالت «جستجو با موفقیت انجام شد ولی
-    // نتیجه‌ی مرتبطی نداشت» همچنان null برمی‌گرداند (رفتار retry-in-30-days непере‌شده
-    // برای این حالت درست است). خطاهای HTTP/شبکه دیگر بلعیده نمی‌شوند و به فراخواننده
+    // نتیجه‌ی مرتبطی نداشت» همچنان null برمی‌گرداند (رفتار ۷ روز استراحتِ آیتمی برای
+    // این حالت درست است). خطاهای HTTP/شبکه دیگر بلعیده نمی‌شوند و به فراخواننده
     // (runBackgroundUpdate) پرتاب می‌شوند تا با پیام دقیق لاگ شوند و — چون در این حالت
-    // item.lastUpdated ست نمی‌شود — در اجرای بعدی زودتر از ۳۰ روز دوباره امتحان شوند.
+    // item.lastUpdated ست نمی‌شود — در اجرای بعدی (به‌جای انتظار ۳۰ روزه) دوباره امتحان شوند.
     const searchRes = await _bgFetch('TMDB', 
         `https://api.themoviedb.org/3/search/multi?api_key=${appSettings.tmdbApiKey}&query=${encodeURIComponent(item.title)}`
     );
@@ -2534,7 +2557,7 @@ async function runBackgroundUpdate() {
                 } else {
                     // 🔧 Fix: وقتی OMDb پاسخ False می‌دهد، خطا پرتاب می‌کنیم
                     // این کار باعث می‌شود بلوک catch اجرا شود و لاگ 'failed' ثبت شود
-                    // همچنین lastUpdated ست نمی‌شود و ۳۰ روز بعد دوباره امتحان می‌شود
+                    // همچنین lastUpdated ست نمی‌شود و بعد از استراحت ۷ روزه‌ی آیتمی دوباره امتحان می‌شود
                     console.warn(`[BGUpdate] OMDb returned False for "${item.title}":`, data.Error);
                     throw new Error(`OMDb: ${data.Error || 'Not found'}`);
                 }
@@ -2567,12 +2590,19 @@ async function runBackgroundUpdate() {
                         // _applyTmdbDetails آن را همراه بقیهٔ تغییرات با updates و Object.assign اعمال می‌کند (اتمیک؛ بند ۲۶ منشور)
                         await _applyTmdbDetails(item, tmdbId, typePath, updatedFields);
                     } else {
-                        // آیتمی که شناسه پیدا نشد — lastUpdated ست کن تا ۳۰ روز دیگر دوباره امتحان شود
-                        console.warn(`[BGUpdate] Could not resolve tmdbId for "${item.title}" — will retry in 30 days.`);
-                        item.lastUpdated = new Date().toISOString();
-                        await db.media.put(item);
-                        // 🔧 v4.16.4 (باگ ۱۶): «شناسه پیدا نشد» حالت عادی است (در لاگ بروزرسانی 'failed' ثبت می‌شود و ۳۰ روز بعد دوباره امتحان می‌شود)
-                        // دیگر به‌عنوان خطای دستی در پنل خطا (EB.capture) ثبت نمی‌شود تا badge قرمز بی‌دلیل بالا نرود
+                        // 🔧 v4.18.11: «شناسه پیدا نشد» هم مثل خطای مخصوص همین آیتم ۷ روز استراحت می‌کند؛
+                        // lastUpdated دست‌نخورده می‌ماند (نه ۳۰ روز مبتنی بر lastUpdated)
+                        console.warn(`[BGUpdate] Could not resolve tmdbId for "${item.title}" — will retry after 7-day cooldown.`);
+                        try {
+                            // اعمال اتمیک روی RAM فقط بعد از موفقیت db.media.put (بند ۲۶ منشور)
+                            const failureUpdates = {
+                                lastUpdateFailedAt: new Date().toISOString(),
+                                updateFailCount: (item.updateFailCount || 0) + 1
+                            };
+                            await db.media.put({ ...item, ...failureUpdates });
+                            Object.assign(item, failureUpdates);
+                        } catch(_) {}
+                        // 🔧 v4.16.4 (باگ ۱۶): در لاگ بروزرسانی 'failed' ثبت می‌شود ولی در پنل خطا (EB.capture) نه
                         try { await logUpdate(item.id, item.title, item.type, 'auto', 'failed', ['شناسه پیدا نشد']); } catch(_) {}
                         netStreak = 0; // پاسخ آمد ← اتصال سالم است
                         await new Promise(r => setTimeout(r, 1000));
@@ -2607,7 +2637,15 @@ async function runBackgroundUpdate() {
                     netStreak = 0;
                     console.error(`❌ Update failed for "${item.title}"`, e);
                     // آیتمی که خودش قابل‌بروزرسانی نیست: ۷ روز استراحت تا راه بقیه را نبندد (lastUpdated دست‌نخورده)
-                    try { item.lastUpdateFailedAt = new Date().toISOString(); item.updateFailCount = (item.updateFailCount || 0) + 1; await db.media.put(item); } catch(_) {}
+                    try {
+                        // اعمال اتمیک روی RAM فقط بعد از موفقیت db.media.put (بند ۲۶ منشور)
+                        const failureUpdates = {
+                            lastUpdateFailedAt: new Date().toISOString(),
+                            updateFailCount: (item.updateFailCount || 0) + 1
+                        };
+                        await db.media.put({ ...item, ...failureUpdates });
+                        Object.assign(item, failureUpdates);
+                    } catch(_) {}
                     try { await logUpdate(item.id, item.title, item.type, 'auto', 'failed', [_updateFailReason(kind, e)]); } catch(_) {}
                 }
             }

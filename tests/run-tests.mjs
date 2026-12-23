@@ -27,7 +27,8 @@
 // 19. تست‌های v4.18.7 — مرتب‌سازی poster_app.py (v4.18.7 tests)
 // 20. تست‌های v4.18.9 — حذف کد مرده hexToRgba (Dead code removal)
 // 21. تست‌های v4.18.10 — سرعت تب بازیگران (Actors tab performance)
-// 22. اجرای تست‌ها و خلاصه (Run & summary)
+// 22. تست‌های بروزرسانی پس‌زمینه (Background update tests)
+// 23. اجرای تست‌ها و خلاصه (Run & summary)
 // TOC
 
 // ===== 1. سربرگ و ورودی‌ها (Header & imports) =====
@@ -338,6 +339,95 @@ async function testTransactionFailureKeepsRamUnchanged() {
   const st = state();
   if (st.mediaLen !== 0) {
     throw new Error(`RAM بعد از خطای تراکنش باید دست‌نخورده بماند — الان ${st.mediaLen} آیتم در RAM (باگ ۱۳)`);
+  }
+}
+
+async function _seedExistingArchiveForReplace() {
+  resetState();
+  await sandbox.executeImport({
+    collections: [{ id: 10, name: 'Existing List', createdDate: '2026-01-01T00:00:00.000Z' }],
+    actors: [makeActor(1, 55)],
+    media: [{ ...makeMedia(1), id: 5, status: 'watchlist', collectionIds: [10] }],
+    watchQueue: [5]
+  }, false);
+}
+
+async function testReplaceValidationFailureKeepsEverything() {
+  await _seedExistingArchiveForReplace();
+  const beforeState = state();
+  const beforeQueue = queueState();
+  const beforeTables = JSON.parse(JSON.stringify(fake.tables));
+
+  // آیتم null یا غیرآبجکت در میانهٔ فایل جایگزینی — نباید هیچ داده‌ای حذف شود
+  const invalidFiles = [
+    { collections: [], actors: [], media: [makeMedia(2), null] },
+    { collections: [], actors: [], media: [makeMedia(3), 'not-an-object'] }
+  ];
+  for (const invalid of invalidFiles) {
+    await sandbox.executeImport(invalid, true);
+    const afterTables = JSON.parse(JSON.stringify(fake.tables));
+    for (const name of ['media', 'collections', 'actors']) {
+      if (JSON.stringify(afterTables[name]) !== JSON.stringify(beforeTables[name])) {
+        throw new Error(`ایمپورت ناموفق (اعتبارسنجی) نباید جدول ${name} را حذف/تغییر دهد — قبل=${beforeTables[name].length} بعد=${afterTables[name].length} (v4.18.11)`);
+      }
+    }
+    if (JSON.stringify(state()) !== JSON.stringify(beforeState)) {
+      throw new Error(`ایمپورت ناموفق (اعتبارسنجی) نباید RAM را تغییر دهد — ${JSON.stringify(state())} در برابر ${JSON.stringify(beforeState)} (v4.18.11)`);
+    }
+    if (JSON.stringify(queueState().queue) !== JSON.stringify(beforeQueue.queue)) {
+      throw new Error(`ایمپورت ناموفق (اعتبارسنجی) نباید صف تماشا را تغییر دهد — ${JSON.stringify(queueState().queue)} (v4.18.11)`);
+    }
+  }
+}
+
+async function testReplaceTransactionFailureRollsBackEverything() {
+  await _seedExistingArchiveForReplace();
+  const beforeState = state();
+  const beforeQueue = queueState();
+  const beforeTables = JSON.parse(JSON.stringify(fake.tables));
+
+  fake.control.mediaAddCalls = 0;
+  fake.control.failMediaAddAt = 2;
+  await sandbox.executeImport({
+    collections: [{ id: 20, name: 'New List', createdDate: '2026-01-02T00:00:00.000Z' }],
+    actors: [makeActor(2, 77)],
+    media: [makeMedia(10), makeMedia(11), makeMedia(12)]
+  }, true);
+
+  const afterTables = JSON.parse(JSON.stringify(fake.tables));
+  for (const name of ['media', 'collections', 'actors']) {
+    if (JSON.stringify(afterTables[name]) !== JSON.stringify(beforeTables[name])) {
+      throw new Error(`خطای تراکنش در جایگزینی باید clear و افزودن‌ها را rollback کند — جدول ${name} قبل=${beforeTables[name].length} بعد=${afterTables[name].length} (v4.18.11)`);
+    }
+  }
+  if (JSON.stringify(state()) !== JSON.stringify(beforeState)) {
+    throw new Error(`خطای تراکنش در جایگزینی نباید RAM را تغییر دهد — ${JSON.stringify(state())} در برابر ${JSON.stringify(beforeState)} (v4.18.11)`);
+  }
+  if (JSON.stringify(queueState().queue) !== JSON.stringify(beforeQueue.queue)) {
+    throw new Error(`خطای تراکنش در جایگزینی نباید صف تماشا را تغییر دهد — ${JSON.stringify(queueState().queue)} (v4.18.11)`);
+  }
+}
+
+async function testReplaceDoesNotDedupeAgainstPreviousData() {
+  await _seedExistingArchiveForReplace();
+  const data = {
+    collections: [{ id: 10, name: 'Existing List', createdDate: '2026-01-01T00:00:00.000Z' }],
+    actors: [makeActor(1, 55)],
+    media: [{ ...makeMedia(1), id: 5, status: 'watchlist', collectionIds: [10] }],
+    watchQueue: [5]
+  };
+  await sandbox.executeImport(data, true);
+
+  const st = state();
+  if (st.mediaLen !== 1 || st.colLen !== 1 || st.actorLen !== 1) {
+    throw new Error(`جایگزینی نباید با داده‌ی قبلی تکراری‌گیری کند — media=${st.mediaLen} col=${st.colLen} actor=${st.actorLen} (v4.18.11)`);
+  }
+  if (fake.tables.media.length !== 1 || fake.tables.collections.length !== 1 || fake.tables.actors.length !== 1) {
+    throw new Error(`جایگزینی باید داده‌ی قبلی را پاک و داده‌ی فایل را اضافه کند — media=${fake.tables.media.length} col=${fake.tables.collections.length} actor=${fake.tables.actors.length} (v4.18.11)`);
+  }
+  const qs = queueState();
+  if (qs.queue.length !== 1 || qs.queue[0] !== qs.ids[0].id) {
+    throw new Error(`صف تماشا در جایگزینی باید به شناسهٔ تازه نگاشت شود — ${JSON.stringify(qs)} (v4.18.11)`);
   }
 }
 
@@ -737,6 +827,17 @@ function testVersionCommentsSynced() {
   }
 }
 
+function testReleaseReadmeAndBuildDate() {
+  const readme = readFileSync(path.join(rootDir, 'README.md'), 'utf8');
+  if (readme.includes('رمزگذاری کامل')) {
+    throw new Error('README.md: عبارت «رمزگذاری کامل» باید حذف شده باشد (v4.18.11)');
+  }
+  const coreNow = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  if (!/const APP_BUILD_DATE = '2026-12-23';/.test(coreNow)) {
+    throw new Error('core.js: APP_BUILD_DATE باید به 2026-12-23 به‌روز شده باشد (v4.18.11)');
+  }
+}
+
 function testPosterAppNotes() {
   const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
   // نکته ۱: چک‌باکس‌های فرزند «بازیگران» با والد همگام/غیرفعال شوند
@@ -870,6 +971,25 @@ function testPosterAppProgressThrottle() {
   }
   if (!py.includes("_ui_update_due('_last_progress_ts')") || !py.includes("_ui_update_due('_last_status_ts')")) {
     throw new Error('poster_app.py: _set_progress و _set_status هر دو باید throttle شوند (نکتهٔ ۵ ممیزی)');
+  }
+}
+
+function testPosterAppFinalStatusForced() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  if (!/def _set_status\(self, text, force=False, \*\*kwargs\)/.test(py)) {
+    throw new Error('poster_app.py: _set_status باید force داشته باشد تا آخرین وضعیت پیشرفت نمایش داده شود (v4.18.11)');
+  }
+  const statusIdx = py.indexOf('self._set_status("عملیات پایان یافت", force=True, foreground="green")');
+  if (statusIdx === -1) {
+    throw new Error('poster_app.py: آخرین وضعیت پیشرفت باید با force=True نمایش داده شود (v4.18.11)');
+  }
+  const progressIdx = py.indexOf('self._set_progress(100, force=True)');
+  const messageIdx = py.indexOf('messagebox.showinfo("پایان", msg)');
+  if (progressIdx === -1 || statusIdx < progressIdx) {
+    throw new Error('poster_app.py: وضعیت نهایی باید بعد از ۱۰۰٪ پیشرفت نمایش داده شود (v4.18.11)');
+  }
+  if (messageIdx !== -1 && statusIdx > messageIdx) {
+    throw new Error('poster_app.py: وضعیت نهایی باید قبل از پنجرهٔ پایان scheduling شود (v4.18.11)');
   }
 }
 
@@ -1008,7 +1128,7 @@ function testHeaderBombLastOnLeft() {
 function testNoStaticInlineStylesInHtml() {
   const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
-  for (const cls of ['form-row--split', 'collections-nav-search', 'collections-filter-search', 'actors-title-icon', 'actors-search-icon', 'actors-empty-icon', 'actors-empty-hint']) {
+  for (const cls of ['form-row--split', 'collections-nav-search', 'collections-filter-search', 'actors-title-icon', 'actors-search-icon', 'es', 'es--sm', 'es-icon', 'es-title', 'es-hint']) {
     if (!html.includes(cls)) throw new Error(`index.html: کلاس ${cls} باید جای inline-style استاتیک را بگیرد (v4.18.0)`);
     if (!css.includes('.' + cls)) throw new Error(`style.css: قاعدهٔ کلاس .${cls} لازم است (v4.18.0)`);
   }
@@ -1531,11 +1651,149 @@ function testActorsTabLazyCss() {
   if (!/loading="lazy"/.test(photoSnippet)) throw new Error('ui.js: عکس پروفایل بازیگر باید loading="lazy" داشته باشد (v4.18.10)');
 }
 
-// ===== 22. اجرای تست‌ها و خلاصه (Run & summary) =====
+function testAddSubmitPaddingSpecificity() {
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const rule = css.match(/\.ui-btn\.add-submit\s*\{[^}]*\}/);
+  if (!rule || !/padding:\s*0 30px/.test(rule[0])) {
+    throw new Error('style.css: قاعدهٔ .ui-btn.add-submit باید padding: 0 30px را واقعاً اعمال کند (v4.18.11)');
+  }
+  if (!html.includes('class="ui-btn ui-btn--primary add-submit"')) {
+    throw new Error('index.html: دکمهٔ ثبت باید هم‌زمان .ui-btn و .add-submit داشته باشد (v4.18.11)');
+  }
+}
+
+function testActorsDesignSystemAlignment() {
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const uiSrc = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+
+  if (!html.includes('class="ui-btn ui-btn--primary ui-btn--sm actor-add-btn"')) {
+    throw new Error('index.html: دکمهٔ افزودن بازیگر باید از ui-btn ui-btn--primary ui-btn--sm استفاده کند (v4.18.11)');
+  }
+  if (!uiSrc.includes('class="ui-btn ui-btn--primary ui-btn--sm actor-confirm-btn"')) {
+    throw new Error('ui.js: دکمهٔ تأیید بازیگر باید از ui-btn ui-btn--primary ui-btn--sm استفاده کند (v4.18.11)');
+  }
+  if (/\bbtn-submit\b/.test(html) || /\bbtn-submit\b/.test(uiSrc)) {
+    throw new Error('index.html/ui.js: دیگر نباید کلاس btn-submit داشته باشد (v4.18.11)');
+  }
+  if (/\.btn-submit\b/.test(css) || /\.actor-add-btn\s*\{/.test(css) || /\.actor-confirm-btn\s*\{/.test(css) || /\.actors-empty(?:\s*\{|\.)/.test(css)) {
+    throw new Error('style.css: قاعده‌های قدیمی .btn-submit/.actor-add-btn/.actor-confirm-btn/.actors-empty باید حذف شده باشند (v4.18.11)');
+  }
+
+  if (!/<div id="actorsEmptyState" class="es es--sm">/.test(html)) {
+    throw new Error('index.html: حالت خالی بازیگران باید کامپوننت مشترک .es es--sm باشد (v4.18.11)');
+  }
+  for (const snippet of [
+    '<span class="es-icon"><i class="fas fa-star"></i></span>',
+    '<div class="es-title">هنوز بازیگری اضافه نکرده‌ای</div>',
+    '<div class="es-hint">نام بازیگر مورد علاقه‌ات را در بالا جستجو کن.</div>'
+  ]) {
+    if (!html.includes(snippet)) throw new Error(`index.html: حالت خالی بازیگران ناقص است — «${snippet}» پیدا نشد (v4.18.11)`);
+  }
+  if (!uiSrc.includes("emptyState.style.display = 'flex';")) {
+    throw new Error('ui.js: نمایش حالت خالی مشترک باید display:flex باشد (v4.18.11)');
+  }
+
+  const cardStart = uiSrc.indexOf('function renderActorCard(');
+  const cardEnd = cardStart === -1 ? -1 : uiSrc.indexOf('\n}\n', cardStart);
+  if (cardStart === -1 || cardEnd === -1) throw new Error('ui.js: renderActorCard پیدا نشد (v4.18.11)');
+  const cardSrc = uiSrc.slice(cardStart, cardEnd);
+  const styles = cardSrc.match(/style="[^"]*"/g) || [];
+  const bad = styles.filter(s => !/^style="width:\$\{(?:watchedPct|watchlistPct)\}%"$/.test(s));
+  if (bad.length) {
+    throw new Error(`ui.js: inline-style غیرپویا در renderActorCard مانده — ${JSON.stringify(bad)} (v4.18.11)`);
+  }
+  for (const cls of ['actor-film-item--clickable', 'actor-film-type-icon--movie', 'actor-film-type-icon--series', 'actor-film-mask']) {
+    if (!cardSrc.includes(cls)) throw new Error(`ui.js: renderActorCard باید از کلاس ${cls} استفاده کند (v4.18.11)`);
+    if (!css.includes('.' + cls)) throw new Error(`style.css: قاعدهٔ .${cls} لازم است (v4.18.11)`);
+  }
+}
+
+// ===== 22. تست‌های بروزرسانی پس‌زمینه (Background update tests) =====
+// ── تست‌ها (Background update) ───────────────────────────────
+
+async function testTmdbIdNotFoundUsesItemCooldown() {
+  resetState();
+  const oldLastUpdated = '2019-01-01T00:00:00.000Z';
+  const item = {
+    ...makeMedia(1),
+    id: 40,
+    imdbID: '',
+    imdbLink: '',
+    tmdbId: null,
+    title: 'Missing TMDb Title',
+    status: 'watchlist',
+    lastUpdated: oldLastUpdated
+  };
+  run(`
+    appSettings.autoUpdate = true;
+    appSettings.dataSource = 'tmdb';
+    appSettings.hybridMode = false;
+    appSettings.tmdbApiKey = 'test-key';
+    appSettings.updateLimit = 20;
+    _bgUpdateRunning = false;
+    mediaLibrary = [${JSON.stringify(item)}];
+  `);
+  fake.tables.media = [{ ...item }];
+  storageMap.delete('dailyUpdateCount');
+  storageMap.delete('lastUpdateDate');
+  storageMap.delete('bgAbortNoticeDay');
+
+  const originalSettings = run('JSON.stringify(appSettings)');
+  const origFetch = sandbox.fetch;
+  const origSetTimeout = sandbox.setTimeout;
+  let fetchCalls = 0;
+  sandbox.fetch = async () => {
+    fetchCalls++;
+    return { ok: true, json: async () => ({ results: [] }) };
+  };
+  sandbox.setTimeout = (fn) => { fn(); return 0; };
+
+  try {
+    await sandbox.runBackgroundUpdate();
+
+    if (fetchCalls !== 1) throw new Error(`fallback search باید یک درخواست بفرستد — الان ${fetchCalls} (v4.18.11)`);
+    const st = JSON.parse(run('JSON.stringify(mediaLibrary[0])'));
+    if (st.lastUpdated !== oldLastUpdated) {
+      throw new Error(`«شناسه پیدا نشد» نباید lastUpdated را عوض کند — ${st.lastUpdated} (v4.18.11)`);
+    }
+    if (!st.lastUpdateFailedAt || st.updateFailCount !== 1) {
+      throw new Error(`«شناسه پیدا نشد» باید استراحت ۷ روزهٔ آیتمی را ثبت کند — failedAt=${st.lastUpdateFailedAt} count=${st.updateFailCount} (v4.18.11)`);
+    }
+    const dbItem = fake.tables.media.find(x => x.id === 40);
+    if (!dbItem || dbItem.lastUpdated !== oldLastUpdated || !dbItem.lastUpdateFailedAt || dbItem.updateFailCount !== 1) {
+      throw new Error(`DB باید همان lastUpdated و lastUpdateFailedAt را داشته باشد — ${JSON.stringify(dbItem)} (v4.18.11)`);
+    }
+    if (run('_isCoolingDown(mediaLibrary[0], "lastUpdateFailedAt")') !== true) {
+      throw new Error('آیتمِ «شناسه پیدا نشد» باید در استراحت ۷ روزه باشد (v4.18.11)');
+    }
+    const logs = JSON.parse(run('JSON.stringify(updateLogsCache.slice(0, 1))'));
+    if (!logs[0] || logs[0].status !== 'failed' || !String(logs[0].fieldsUpdated).includes('شناسه پیدا نشد')) {
+      throw new Error(`گزارش بروزرسانی باید ردیف failed «شناسه پیدا نشد» داشته باشد — ${JSON.stringify(logs)} (v4.18.11)`);
+    }
+    if (storageMap.get('dailyUpdateCount') !== '1') {
+      throw new Error(`سهمیهٔ همین تلاش باید مصرف بماند — dailyUpdateCount=${storageMap.get('dailyUpdateCount')} (v4.18.11)`);
+    }
+  } finally {
+    sandbox.fetch = origFetch;
+    sandbox.setTimeout = origSetTimeout;
+    resetState();
+    run(`appSettings = ${originalSettings};`);
+    storageMap.delete('dailyUpdateCount');
+    storageMap.delete('lastUpdateDate');
+    storageMap.delete('bgAbortNoticeDay');
+  }
+}
+
+// ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
   ['ایمپورت: خطای تراکنش نباید RAM را نیمه‌آپدیت بگذارد (باگ ۱۳)', testTransactionFailureKeepsRamUnchanged],
+  ['ایمپورت جایگزینی: خطای اعتبارسنجی نباید هیچ داده‌ای را حذف کند (v4.18.11)', testReplaceValidationFailureKeepsEverything],
+  ['ایمپورت جایگزینی: خطای تراکنش باید clear/افزودن/RAM را rollback کند (v4.18.11)', testReplaceTransactionFailureRollsBackEverything],
+  ['ایمپورت جایگزینی: نباید با داده‌ی قبلی تکراری‌گیری کند (v4.18.11)', testReplaceDoesNotDedupeAgainstPreviousData],
   ['ایمپورت: تکراری‌ها (داخل فایل و Merge) باید مثل قبل گرفته شوند', testDuplicateDetection],
   ['ایمپورت: نگاشت کالکشن‌ها (جدید و موجود به‌نام) باید درست باشد', testCollectionMapping],
   ['ایمپورت: بازیگران با tmdbId تکراری باید یکی شوند', testActorDedupe],
@@ -1550,11 +1808,13 @@ const tests = [
   ['ارقام: fmtNum (useGrouping) + ردیف نوار آمار و بنرها باید از fmtNum بگذرند', testFmtNumAndBanners],
   ['ارقام: صف تماشا، برترین‌ها، بازیگران و جعبهٔ فیلتر باید از fmtNum بگذرند', testUiCountersUseFmtNum],
   ['کامنت نسخهٔ خط اول فایل‌ها با APP_VERSION هماهنگ است', testVersionCommentsSynced],
+  ['README: حذف «رمزگذاری کامل» + APP_BUILD_DATE به‌روز (v4.18.11)', testReleaseReadmeAndBuildDate],
   ['poster_app.py: سه نکته (چک‌باکس فرزند، Tk var در Main Thread، حجم/Content-Type)', testPosterAppNotes],
   ['ایمپورت: انتخاب دوبارهٔ همان فایل باید کار کند (ریست input.value)', testImportDataResetsInput],
   ['تنظیمات: saveBehaviorSettings باید مستقل ذخیره کند (بدون اعتبارسنجی نمایشی)', testSaveBehaviorSettingsOwnSave],
   ['امتیاز IMDb: هلپر مشترک (۰ معتبر، خالی/---) و استفاده در رادارها', testImdbRatingConsistency],
   ['poster_app.py: throttle آپدیت‌های پیشرفت/وضعیت (با force برای ۱۰۰ نهایی)', testPosterAppProgressThrottle],
+  ['poster_app.py: وضعیت نهایی پیشرفت باید قطعاً با force نمایش داده شود (v4.18.11)', testPosterAppFinalStatusForced],
   ['Escape: بستن بالاترین overlay باز (نه فقط imageModal)', testEscapeClosesTopOverlay],
   ['مودال تصویر: دکمهٔ × باید onclick="closeImageModal()" داشته باشد', testImageModalCloseButtonWired],
   ['هدر: دکمهٔ «پاک کردن کل دیتابیس» باید آخرِ سمت چپ و جدا با divider باشد', testHeaderBombLastOnLeft],
@@ -1576,7 +1836,10 @@ const tests = [
   ['کد مرده: hexToRgba از core.js حذف شده و هیچ‌جا استفاده نمی‌شود (v4.18.9)', testHexToRgbaRemoved],
   ['تب بازیگران: ایندکس مشترک کتابخانه (renderActorCard دیگر mediaLibrary.filter جدا نمی‌سازد) — v4.18.10', testActorsTabLibraryIndex],
   ['تب بازیگران: _findLibraryMatch — tmdbId/imdbId/عنوان+سال/سطل آشغال (v4.18.10)', testActorsTabMatchIndexBehavior],
-  ['تب بازیگران: content-visibility + contain-intrinsic-size + عکس lazy (v4.18.10)', testActorsTabLazyCss]
+  ['تب بازیگران: content-visibility + contain-intrinsic-size + عکس lazy (v4.18.10)', testActorsTabLazyCss],
+  ['دکمهٔ ثبت: padding: 0 30px با انتخابگر .ui-btn.add-submit واقعاً اعمال شود (v4.18.11)', testAddSubmitPaddingSpecificity],
+  ['تب بازیگران: دکمه‌ها/حالت خالی/.es/کلاس‌های کارت فیلم با سیستم طراحی هماهنگ (v4.18.11)', testActorsDesignSystemAlignment],
+  ['بروزرسانی خودکار: «شناسه پیدا نشد» → lastUpdated ثابت + استراحت ۷ روزهٔ آیتمی (v4.18.11)', testTmdbIdNotFoundUsesItemCooldown]
 ];
 
 let failed = 0;
