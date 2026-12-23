@@ -540,6 +540,8 @@
 
 138. 🆕 **حذف کد مرده: `hexToRgba` (v4.18.9 — پاک‌سازی نهایی):** `hexToRgba(hex, alpha)` در `core.js` (بخش ۱۱) از دورهٔ نمودارهای Chart.js باقی مانده بود — بعد از بازطراحی آمار با HTML/CSS (v4.5.0) هیچ‌جا صدا زده نمی‌شد (فقط اسمش در منشور مانده بود). حالا حذف شد (۸ خط؛ `git diff`: ۸ خط حذف، صفر تغییر دیگر). **تست (تست‌اول):** تست تازه `testHexToRgbaRemoved` — هیچ‌کدام از `core.js`/`ui.js`/`index.html`/`poster_app.py` نباید `hexToRgba` داشته باشند؛ قبل از حذف ۱ FAIL (۳۹ PASS)، بعد ۴۰ PASS. دو ابزار تشخیصی کنسول (`getBgUpdateStatus`/`resetDailyUpdateCount`) عمداً ماندند.
 
+139. ⚡ **سرعت تب بازیگران (v4.18.10 — بدون تغییر ظاهری):** (الف) **ایندکس مشترک کتابخانه:** توابع `_buildLibraryMatchIndex()` و `_findLibraryMatch(film, index, normTitle)` در `ui.js` اضافه شدند — در `renderActorsTab` یک‌بار ساخته می‌شود و به همهٔ کارت‌های بازیگر و مرتب‌سازی‌های «دیده‌شده/لیست تماشا» پاس داده می‌شود (قبلاً `renderActorCard` برای هر کارت `mediaLibrary.filter` جدا می‌ساخت و داخل `find` هر مقایسه `normalizeString(m.title)` اجرا می‌شد → O(بازیگر × فیلم × کتابخانه) بار normalize؛ حالا یک‌بار normalize برای هر آیتم کتابخانه). ترتیب کتابخانه حفظ شد تا نتیجه دقیقاً مثل `find` قبلی باشد. (ب) **رندر تنبل CSS:** `content-visibility: auto` + `contain-intrinsic-size` روی `.actor-card` (auto 420px) و `.actor-film-item` (auto 230px) — کارت‌های خارج از دید رندر نمی‌شوند؛ عکس پروفایل بازیگر هم `loading="lazy" decoding="async"` گرفت (پوستر فیلم از قبل lazy بود). (پ) **تست (تست‌اول):** سه تست تازه در `tests/run-tests.mjs` — `testActorsTabLibraryIndex`، `testActorsTabMatchIndexBehavior` (tmdbId/imdbId/عنوان+سال/سطل آشغال) و `testActorsTabLazyCss`؛ قبل از تغییر ۳ FAIL (۴۰ PASS)، بعد ۴۳ PASS.
+
 ---
 
 ## 5. Security Protocol

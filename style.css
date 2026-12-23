@@ -1,4 +1,4 @@
-/* --- APP_VERSION = 4.18.9 --- */
+/* --- APP_VERSION = 4.18.10 --- */
 /* ============================================================
    WatchArchive — style.css
    ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «بخش N» شروع می‌شود
@@ -836,6 +836,9 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
     overflow: hidden;
     transition: box-shadow var(--transition-base), transform var(--transition-base), background var(--transition-base);
     box-shadow: var(--shadow-sm); /* 🆕 v3.6.1: هم‌شکل با item-card/trash-card */
+    /* 🆕 v4.18.10: رندر تنبل — کارت‌های خارج از دید تا نزدیک شدن اسکرول رندر نمی‌شوند (سرعت تب بازیگران با ۵۰+ بازیگر) */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 420px;
 }
 .actor-card:hover { background: var(--bg-card-hover); box-shadow: var(--shadow-md); transform: translateY(-2px); }
 
@@ -896,6 +899,9 @@ body.no-posters .item-card.has-poster { min-height: auto; background: var(--bg-c
     transition: border-color var(--transition-base), transform var(--transition-base);
     background: var(--bg-input); flex-shrink: 0;
     position: relative;
+    /* 🆕 v4.18.10: رندر تنبل — فیلم‌های خارج از دیدِ نوار افقی رندر نمی‌شوند */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 230px;
 }
 .actor-film-item:hover { transform: translateY(-4px); }
 .actor-film-watched  { border-color: var(--success) !important; }

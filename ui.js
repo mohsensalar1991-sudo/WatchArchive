@@ -1,4 +1,4 @@
-// APP_VERSION = 4.18.9 //
+// APP_VERSION = 4.18.10 //
 
 // ================================================================
 // WatchArchive — ui.js
@@ -3829,6 +3829,28 @@ window.applyActorFilters = () => {
 
 // رندر تب بازیگران — با ردیف‌بندی جنسیتی دو ستونه (زن راست، مرد چپ)
 // بازیگران بدون gender مشخص در ستون مرد قرار می‌گیرند تا gender‌شان در پس‌زمینه دریافت شود
+// 🆕 v4.18.10: ایندکس تطبیق فیلموگرافی با کتابخانه — یک‌بار در هر رندر ساخته می‌شود
+// (قبلاً برای هر کارت جدا mediaLibrary.filter می‌شد و normalizeString داخل هر مقایسه اجرا می‌شد).
+// ترتیب کتابخانه حفظ می‌شود تا نتیجه دقیقاً مثل find قبلی باشد (اولین آیتمِ مطابق در ترتیب آرایه).
+function _buildLibraryMatchIndex() {
+    const entries = [];
+    mediaLibrary.forEach(m => {
+        if (m.isTrashed) return;
+        entries.push({ item: m, normTitle: normalizeString(m.title) });
+    });
+    return entries;
+}
+
+function _findLibraryMatch(film, index, normTitle) {
+    for (const e of index) {
+        const m = e.item;
+        if (film.tmdbId && m.tmdbId && m.tmdbId === film.tmdbId) return m;
+        if (m.imdbID && film.imdbId && m.imdbID === film.imdbId) return m;
+        if (e.normTitle === normTitle && (!film.year || !m.year || Math.abs(parseInt(m.year) - film.year) <= 1)) return m;
+    }
+    return null;
+}
+
 function renderActorsTab() {
     const emptyState  = document.getElementById('actorsEmptyState');
     const filterBar   = document.getElementById('actorsFilterBar');
@@ -3861,18 +3883,13 @@ function renderActorsTab() {
 
     // --- موتور مرتب‌سازی درون حافظه‌ای ---
     const sortMode = window.actorSortMode || 'alpha_asc';
+    const libIndex = _buildLibraryMatchIndex(); // 🆕 v4.18.10: یک‌بار برای مرتب‌سازی و همهٔ کارت‌ها
     let actorStats = {};
     if (sortMode === 'local_watched_desc' || sortMode === 'local_watchlist_desc') {
-        const activeLibrary = mediaLibrary.filter(m => !m.isTrashed);
         filtered.forEach(actor => {
             let watchedCount = 0, watchlistCount = 0;
             (actor.filmography || []).forEach(film => {
-                const normTitle = normalizeString(film.title);
-                const found = activeLibrary.find(m => {
-                    if (film.tmdbId && m.tmdbId && m.tmdbId === film.tmdbId) return true;
-                    if (m.imdbID && film.imdbId && m.imdbID === film.imdbId) return true;
-                    return normalizeString(m.title) === normTitle && (!film.year || !m.year || Math.abs(parseInt(m.year) - film.year) <= 1);
-                });
+                const found = _findLibraryMatch(film, libIndex, normalizeString(film.title));
                 if (found) {
                     if (found.status === 'watched') watchedCount++;
                     else watchlistCount++;
@@ -3937,7 +3954,7 @@ function renderActorsTab() {
         if (countEl) countEl.textContent = fmtNum(actors.length);
         grid.innerHTML = '';
         const frag = document.createDocumentFragment();
-        actors.forEach(actor => frag.appendChild(renderActorCard(actor)));
+        actors.forEach(actor => frag.appendChild(renderActorCard(actor, libIndex)));
         grid.appendChild(frag);
     };
 
@@ -4001,7 +4018,7 @@ async function _silentGenderFixer(actorsWithoutGender) {
 }
 
 // ساخت کارت بازیگر — نسخه بازطراحی‌شده
-function renderActorCard(actor) {
+function renderActorCard(actor, libIndex) {
     const card = document.createElement('div');
     card.className = 'actor-card';
     card.id = `actor-card-${actor.id}`;
@@ -4015,6 +4032,7 @@ function renderActorCard(actor) {
     
     const photoHtml = `<img class="actor-photo"
          src="${localActorPath}"
+         loading="lazy" decoding="async"
          ${remotePhotoUrl ? `data-remote="${remotePhotoUrl}"` : ''}
          onerror="if(this.getAttribute('data-remote')){ this.src=this.getAttribute('data-remote'); this.removeAttribute('data-remote'); } else { this.src='${fallbackImage}'; this.onerror=null; }"
          alt="${escapeHtml(actor.name)}">`;
@@ -4022,19 +4040,13 @@ function renderActorCard(actor) {
     const filmography = actor.filmography || [];
 
     // تطبیق فیلموگرافی با آرشیو — Trash Scope Prevention مطابق مانیفیست اصل ۱۰
-    const activeLibrary = mediaLibrary.filter(m => !m.isTrashed);
+    // 🔧 v4.18.10: ایندکس مشترک از renderActorsTab — دیگر برای هر کارت ساخته نمی‌شود (سرعت با ۵۰+ بازیگر)
+    const matchIndex = libIndex || _buildLibraryMatchIndex();
 
     const matchedFilms = filmography.map(film => {
         const normTitle = normalizeString(film.title);
-        const found = activeLibrary.find(m => {
-            // 🔧 Fix#18b: اولویت با tmdbId (دقیق‌ترین match) — imdbId در combined_credits وجود ندارد
-            if (film.tmdbId && m.tmdbId && m.tmdbId === film.tmdbId) return true;
-            // Fallback: مقایسه imdbID (برای آیتم‌هایی که از OMDb اضافه شده‌اند)
-            if (m.imdbID && film.imdbId && m.imdbID === film.imdbId) return true;
-            // آخرین Fallback: مقایسه نام + سال (با تلرانس ۱ سال)
-            const mNorm = normalizeString(m.title);
-            return mNorm === normTitle && (!film.year || !m.year || Math.abs(parseInt(m.year) - film.year) <= 1);
-        });
+        // 🔧 Fix#18b: اولویت با tmdbId، بعد imdbId، بعد نام+سال (با تلرانس ۱ سال) — ترتیب در _findLibraryMatch
+        const found = _findLibraryMatch(film, matchIndex, normTitle);
         const status = found ? (found.status === 'watched' ? 'watched' : 'watchlist') : 'not-in-library';
         return { ...film, libraryStatus: status, libraryItem: found || null };
     });
@@ -4125,7 +4137,7 @@ function renderActorCard(actor) {
                  src="${localFilmPath}"
                  ${(film.tmdbId && remoteFilmPoster) ? `data-remote="${remoteFilmPoster}"` : ''}
                  onerror="if(this.getAttribute('data-remote')){ this.src=this.getAttribute('data-remote'); this.removeAttribute('data-remote'); } else { this.src='${fallbackImage}'; this.onerror=null; }"
-                 alt="${escapeHtml(film.title)}" loading="lazy" draggable="false">`;
+                 alt="${escapeHtml(film.title)}" loading="lazy" decoding="async" draggable="false">`;
 
         return `<div class="actor-film-item ${statusClass}" ${clickPart}>
             <div class="actor-film-poster-wrap">

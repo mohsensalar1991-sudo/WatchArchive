@@ -4,6 +4,15 @@
 
 ---
 
+## 🟢 v4.18.10 — سرعت تب بازیگران (ایندکس مشترک + رندر تنبل)
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۴۳ تست PASS؛ قبل از تغییر: هر ۳ تست تازه FAIL بودند)
+- [ ] تب بازیگران با ۵۰ بازیگر سریع‌تر باز شود
+- [ ] ظاهر و رفتار مثل قبل: تقسیم دو ستونهٔ زن/مرد، نوار افقی فیلموگرافی، فیلتر نام و مرتب‌سازی‌ها، نشان‌ها و دکمه‌ها
+- [ ] کنسول (F12) خطای تازه ندارد
+
+---
+
 ## 🟢 v4.18.9 — حذف کد مرده: hexToRgba
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `python3 -m py_compile poster_app.py` + `node tests/run-tests.mjs` — هر ۴۰ تست PASS؛ قبل از حذف: تست hexToRgba FAIL بود)
