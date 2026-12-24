@@ -317,21 +317,12 @@ async function logUpdate(mediaId, title, type, method, status, fieldsUpdated = [
         }
         logEntry.id = id;
         updateLogsCache.unshift(logEntry);
-
-        // 🟢 پاکسازی همزمان از رم و دیتابیس برای جلوگیری از Storage Bloat
-        if (updateLogsCache.length > 500) {
-            const removedLog = updateLogsCache.pop();
-            if (removedLog && removedLog.id) {
-                try { await db.updateLogs.delete(removedLog.id); }
-                catch(e) { console.warn('Old update log delete failed:', e); }
-            }
-        }
         return true;
 }
 
-// بارگذاری اولیه لاگ‌ها از دیتابیس به RAM
+// بارگذاری اولیه لاگ‌ها از دیتابیس به RAM — «همیشه نگه‌دار» یعنی بدون سقف تعداد
 async function loadUpdateLogs() {
-    updateLogsCache = await db.updateLogs.orderBy('timestamp').reverse().limit(500).toArray();
+    updateLogsCache = await db.updateLogs.orderBy('timestamp').reverse().toArray();
 }
 
 // ===== 8. پنجره‌های پیام (Message boxes) =====
@@ -1398,7 +1389,12 @@ window.deleteItem = async (id) => {
 
     const isConfirmed = await showCustomConfirm(
         `آیا مطمئن هستید که می‌خواهید «${item.title}» را حذف کنید؟\n\n` +
-        'این آیتم به سطل آشغال منتقل می‌شود و تا ۳۰ روز قابل بازگردانی است.',
+        (() => {
+            const retentionDays = _trashRetentionDays();
+            return retentionDays > 0
+                ? `این آیتم به سطل آشغال منتقل می‌شود و تا ${fmtNum(retentionDays)} روز قابل بازگردانی است.`
+                : 'این آیتم به سطل آشغال منتقل می‌شود و تا وقتی خودت «حذف قطعی» نکنی قابل بازگردانی است.';
+        })(),
         'انتقال به سطل آشغال'
     );
     
@@ -1429,7 +1425,17 @@ async function moveItemToTrash(item) {
 // ===== 15. جستجو: نرمال‌سازی و امتیازدهی (Search & ranking) =====
 function normalizeString(str) {
     if (!str) return "";
-    return str.toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g, '');
+    let s = String(str);
+    try { s = s.normalize('NFD'); } catch (e) { /* مرورگرهای قدیمی بدون normalize */ }
+    return s
+        .toLowerCase()
+        .replace(/[\u0300-\u036f]/g, '')      // لهجه‌های لاتین (é → e و ...)
+        .replace(/[\u064B-\u065F\u0670]/g, '') // اعراب عربی/فارسی
+        .replace(/\u0640/g, '')               // کشیدگی (ـ)
+        .replace(/[\u064A\u0649]/g, '\u06CC') // ي/ى → ی
+        .replace(/\u0643/g, '\u06A9')         // ك → ک
+        .replace(/\u0629/g, '\u0647')         // ة → ه
+        .replace(/[^\p{L}\p{N}]/gu, '');      // فقط حروف و ارقامِ همهٔ زبان‌ها
 }
 
 // 🆕 v4.4.2: امتیازدهی به تطابق جستجو — قبلاً یک substring ساده روی عنوان+کارگردان+بازیگران+
@@ -1462,6 +1468,15 @@ function filterAndRankBySearch(items, rawTerm) {
 
 
 // ===== 16. فرم ورود: بررسی تکراری و پیشنهاد (Entry form: duplicate & suggestion) =====
+function _parseImdbLinkInput(raw) {
+    const value = String(raw || '').trim();
+    if (!value || value === 'N/A') return { link: value, imdbID: '' };
+    const match = value.match(/tt\d+/i);
+    if (!match) return { link: value, imdbID: '' };
+    const code = match[0].toLowerCase();
+    const link = /^tt\d+$/i.test(value) ? `https://www.imdb.com/title/${code}/` : value;
+    return { link, imdbID: code };
+}
 window.checkDuplicateSimple = async () => {
     const rawTitle = document.getElementById('title').value.trim();
     const imdbVal = document.getElementById('imdbLink').value.trim();
@@ -1914,14 +1929,16 @@ form.addEventListener('submit', async (e) => {
     const title = document.getElementById('title').value.trim();
     const year = document.getElementById('year').value;
     const notes = document.getElementById('notes').value.trim();
-    const imdbLink = document.getElementById('imdbLink').value.trim();
+    const imdbLinkRaw = document.getElementById('imdbLink').value.trim();
+    const parsedImdbLink = _parseImdbLinkInput(imdbLinkRaw);
+    const imdbLink = parsedImdbLink.link;
+    const imdbID = document.getElementById('imdbIdHidden').value || parsedImdbLink.imdbID;
     
     const imdbRating = document.getElementById('imdbRatingHidden').value;
     const runtime = document.getElementById('runtimeHidden').value;
     const director = document.getElementById('directorHidden').value;
     const actors = document.getElementById('actorsHidden').value;
     const poster = document.getElementById('posterHidden').value;
-    const imdbID = document.getElementById('imdbIdHidden').value;
 
     const selectedGenres = Array.from(document.querySelectorAll('#genreCheckboxes input[name="genres"]:checked')).map(cb => cb.value);
     const rating = (status === 'watched') ? document.getElementById('rating').value : null;
@@ -3486,9 +3503,12 @@ window.changeSort = (method) => { currentSortMethod = method; sortLibrary(); syn
 // ===== 24. سطل آشغال، نگهداری لاگ و نسخه (Trash, log retention & version) =====
 // 🔧 v4.8.0: مهلتِ حذف خودکار سطل آشغال قابل‌تنظیم شد (تنظیمات › داده‌ها و نگهداری). قبلاً ۳۰ روزِ ثابت و پنهان بود؛ پیش‌فرض همون ۳۰ مونده. 0 = هرگز.
 // آیتمِ بدون deletedAt (حذف‌شده در نسخه‌های قدیمی) هرگز خودکار پاک نمی‌شه.
-function _trashRetentionMs() {
+function _trashRetentionDays() {
     const d = parseInt(appSettings.trashAutoPurgeDays);
-    return (isNaN(d) ? 30 : d) * 24 * 60 * 60 * 1000;
+    return isNaN(d) ? 30 : d;
+}
+function _trashRetentionMs() {
+    return _trashRetentionDays() * 24 * 60 * 60 * 1000;
 }
 function countTrashOlderThan(days) {
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;

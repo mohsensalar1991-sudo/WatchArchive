@@ -176,7 +176,15 @@ function createFakeDexie() {
         if (i >= 0) tables[name][i] = { ...obj }; else tables[name].push({ ...obj });
       }
     },
-    orderBy: () => ({ reverse: () => ({ limit: () => ({ toArray: async () => [] }) }) }),
+    orderBy: () => {
+      const reversed = () => tables[name].slice().reverse();
+      return {
+        reverse: () => ({
+          limit: (n) => ({ toArray: async () => reversed().slice(0, n) }),
+          toArray: async () => reversed()
+        })
+      };
+    },
     where: () => ({ below: () => ({ delete: async () => 0 }) }),
     get: async () => undefined
   });
@@ -2199,7 +2207,7 @@ function testUiEscapingAndLogPrivacy() {
   if (core.includes('Update failed for "${candidate.title}"')) throw new Error('S-03: پیام console.error بروزرسانی نباید عنوان اثر را داشته باشد');
 }
 
-function testOfflineRuntimeErrorNotNetwork() {
+async function testOfflineRuntimeErrorNotNetwork() {
   const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const start = html.indexOf('function _isNetworkError(');
   if (start === -1) throw new Error('index.html: _isNetworkError پیدا نشد');
@@ -2207,6 +2215,106 @@ function testOfflineRuntimeErrorNotNetwork() {
   const body = html.slice(start, end === -1 ? start + 1200 : end);
   if (/navigator\.onLine/.test(body)) throw new Error('D-06: آفلاین بودن به‌تنهایی نباید خطای runtime را شبکه‌ای کند');
   if (!body.includes('failed to fetch') || !body.includes('networkerror')) throw new Error('D-06: تشخیص شبکه باید بر اساس متن خطا باشد');
+}
+
+function testNormalizeStringPersianArabicAndScripts() {
+  const out = JSON.parse(run(`JSON.stringify({
+    arabicYeh: normalizeString('علي'),
+    persianYeh: normalizeString('علی'),
+    arabicKaf: normalizeString('كتاب'),
+    persianKaf: normalizeString('کتاب'),
+    tehMarbuta: normalizeString('مدرسة'),
+    diacritics: normalizeString('كَتَبَ'),
+    latin1: normalizeString('Amélie'),
+    latin2: normalizeString('naïve'),
+    latin3: normalizeString('José'),
+    cyrillic: normalizeString('Привет'),
+    greek: normalizeString('Ελλάδα'),
+    cjk: normalizeString('电影 東京'),
+    hebrew: normalizeString('שלום'),
+    mixed: normalizeString('Spider-Man: No Way Home!')
+  })`));
+  if (out.arabicYeh !== out.persianYeh || out.persianYeh !== 'علی') throw new Error(`نرمال‌سازی ي/ی ناموفق است — ${out.arabicYeh} / ${out.persianYeh}`);
+  if (out.arabicKaf !== out.persianKaf || out.persianKaf !== 'کتاب') throw new Error(`نرمال‌سازی ك/ک ناموفق است — ${out.arabicKaf} / ${out.persianKaf}`);
+  if (out.tehMarbuta !== 'مدرسه') throw new Error(`نرمال‌سازی ة/ه ناموفق است — ${out.tehMarbuta}`);
+  if (out.diacritics !== 'کتب') throw new Error(`حذف اعراب ناموفق است — ${out.diacritics}`);
+  if (out.latin1 !== 'amelie' || out.latin2 !== 'naive' || out.latin3 !== 'jose') {
+    throw new Error(`حذف لهجهٔ لاتین ناموفق است — ${out.latin1}/${out.latin2}/${out.latin3}`);
+  }
+  if (out.cyrillic !== 'привет' || out.greek !== 'ελλαδα' || out.cjk !== '电影東京' || out.hebrew !== 'שלום') {
+    throw new Error(`حفظ حروف سایر زبان‌ها ناموفق است — ${JSON.stringify(out)}`);
+  }
+  if (out.mixed !== 'spidermannowayhome') throw new Error(`حذف فاصله/علامت جستجو ناموفق است — ${out.mixed}`);
+  const ui = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if (!ui.includes('normalizeString(term.slice(4))') || !ui.includes('normalizeString(i.director).includes(d)')) {
+    throw new Error('D-04: dir: باید از همان normalizeString استفاده کند');
+  }
+}
+
+function testImdbBareCodeFields() {
+  const out = JSON.parse(run(`JSON.stringify({
+    bare: _parseImdbLinkInput('tt1234567'),
+    upper: _parseImdbLinkInput(' TT7654321 '),
+    full: _parseImdbLinkInput('https://www.imdb.com/title/tt1111111/'),
+    empty: _parseImdbLinkInput(''),
+    other: _parseImdbLinkInput('https://example.com/x')
+  })`));
+  if (out.bare.imdbID !== 'tt1234567' || out.bare.link !== 'https://www.imdb.com/title/tt1234567/') {
+    throw new Error(`D-11: کد خالی tt باید پذیرفته و به لینک کامل تبدیل شود — ${JSON.stringify(out.bare)}`);
+  }
+  if (out.upper.imdbID !== 'tt7654321' || out.upper.link !== 'https://www.imdb.com/title/tt7654321/') {
+    throw new Error(`D-11: کد tt با حروف بزرگ/فاصله باید نرمال شود — ${JSON.stringify(out.upper)}`);
+  }
+  if (out.full.imdbID !== 'tt1111111' || out.full.link !== 'https://www.imdb.com/title/tt1111111/') {
+    throw new Error(`D-11: لینک کامل IMDb باید حفظ شود — ${JSON.stringify(out.full)}`);
+  }
+  if (out.empty.link !== '' || out.empty.imdbID !== '' || out.other.imdbID !== '') throw new Error('D-11: ورودی خالی/غیر IMDb نباید کد جعلی بسازد');
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  if (!html.includes('<input type="text" inputmode="url" id="imdbLink"')) throw new Error('D-11: فیلد imdbLink باید type=text با inputmode=url باشد');
+  if (!html.includes('<input type="text" inputmode="url" id="editImdbLink"')) throw new Error('D-11: فیلد editImdbLink باید type=text با inputmode=url باشد');
+  const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  const ui = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if (!core.includes('_parseImdbLinkInput(imdbLinkRaw)')) throw new Error('D-11: فرم ثبت باید کد tt خالی را پردازش کند');
+  if (!ui.includes("_parseImdbLinkInput(document.getElementById('editImdbLink').value)")) throw new Error('D-11: فرم ویرایش باید کد tt خالی را پردازش کند');
+}
+
+async function testTrashRetentionAndHealthLabels() {
+  resetState();
+  run('appSettings.trashAutoPurgeDays = 7;');
+  if (run('_trashRetentionDays()') !== 7) throw new Error('D-12: مهلت سطل آشغال باید از تنظیمات خوانده شود');
+  run('appSettings.trashAutoPurgeDays = 0;');
+  if (run('_trashRetentionDays()') !== 0) throw new Error('D-12: مقدار «هرگز» باید ۰ برگرداند');
+  const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  if (core.includes('تا ۳۰ روز قابل بازگردانی')) throw new Error('D-12: متن حذف نباید ۳۰ روز ثابت داشته باشد');
+  if (!core.includes('_trashRetentionDays()')) throw new Error('D-12: متن حذف باید از _trashRetentionDays استفاده کند');
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  if (!html.includes('حجم JSON آثار فعال')) throw new Error('D-13: برچسب حجم باید دقیقاً بگوید JSON آثار فعال است');
+  if (!html.includes('شامل سطل آشغال، لیست‌ها، بازیگران، گزارش‌ها و تنظیمات نیست')) throw new Error('D-13: توضیح حجم باید محدودهٔ محاسبه را روشن کند');
+  if (html.includes('<span>حجم دیتابیس</span>')) throw new Error('D-13: برچسب قدیمی «حجم دیتابیس» نباید بماند');
+}
+
+async function testLogRetentionKeepAllMatchesLabel() {
+  resetState();
+  run('appSettings.logRetentionDays = 0;');
+  for (let i = 0; i < 505; i++) {
+    const ok = await sandbox.logUpdate(null, `Event ${i}`, 'system', 'auto', 'success', []);
+    if (!ok) throw new Error(`D-14: logUpdate شمارهٔ ${i} ناموفق بود`);
+  }
+  if (run('updateLogsCache.length') !== 505) throw new Error(`D-14: «همیشه نگه‌دار» باید بیش از ۵۰۰ گزارش را در RAM نگه دارد — الان ${run('updateLogsCache.length')}`);
+  if (fake.tables.updateLogs.length !== 505) throw new Error(`D-14: «همیشه نگه‌دار» نباید گزارش قدیمی را از DB حذف کند — الان ${fake.tables.updateLogs.length}`);
+  run('updateLogsCache = [];');
+  await sandbox.loadUpdateLogs();
+  if (run('updateLogsCache.length') !== 505) throw new Error(`D-14: loadUpdateLogs نباید به ۵۰۰ گزارش محدود شود — الان ${run('updateLogsCache.length')}`);
+  const pruned = await sandbox.pruneUpdateLogs();
+  if (pruned !== 0 || run('updateLogsCache.length') !== 505 || fake.tables.updateLogs.length !== 505) {
+    throw new Error('D-14: pruneUpdateLogs با مقدار ۰ نباید چیزی حذف کند');
+  }
+  const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  if (/updateLogsCache\.length > 500/.test(core) || /limit\(500\)/.test(core)) {
+    throw new Error('D-14: سقف ثابت ۵۰۰ باید از logUpdate/loadUpdateLogs حذف شده باشد');
+  }
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  if (!html.includes('گزارش‌ها بدون محدودیت تعداد می‌مانند')) throw new Error('D-14: توضیح تنظیم باید با «همیشه نگه‌دار» یکی باشد');
 }
 
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
@@ -2221,6 +2329,10 @@ const tests = [
   ['D-05: خطای کلید/سهمیه/سرور TMDB باید جدا تشخیص داده شود', testTmdbHttpErrorClassification],
   ['S-01/S-03: escape مقادیر پویا در HTML و حذف نام از context لاگ خطا', testUiEscapingAndLogPrivacy],
   ['D-06: آفلاین بودن به‌تنهایی خطای runtime را شبکه‌ای نکند', testOfflineRuntimeErrorNotNetwork],
+  ['D-03/D-04: نرمال‌سازی فارسی/عربی/لاتین/سایر زبان‌ها و dir: هماهنگ', testNormalizeStringPersianArabicAndScripts],
+  ['D-11: فیلدهای IMDb کد tt خالی را بپذیرند و نرمال کنند', testImdbBareCodeFields],
+  ['D-12/D-13: متن سطل آشغال از تنظیمات و برچسب حجم دقیق', testTrashRetentionAndHealthLabels],
+  ['D-14: «همیشه نگه‌دار» واقعاً همهٔ گزارش‌ها را نگه دارد', testLogRetentionKeepAllMatchesLabel],
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
   ['ایمپورت: خطای تراکنش نباید RAM را نیمه‌آپدیت بگذارد (باگ ۱۳)', testTransactionFailureKeepsRamUnchanged],
   ['ایمپورت جایگزینی: خطای اعتبارسنجی نباید هیچ داده‌ای را حذف کند (v4.18.11)', testReplaceValidationFailureKeepsEverything],

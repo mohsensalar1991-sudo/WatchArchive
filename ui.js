@@ -331,7 +331,7 @@ function prepareAndRenderWatched(searchTerm = '', focusItemId = null) {
         if (term.startsWith('year:')) { const y = parseInt(term.split(':')[1]); if(!isNaN(y)) candidates = candidates.filter(i => i.year == y); } 
         else if (term.startsWith('rate:>')) { const r = parseFloat(term.split('>')[1]); if(!isNaN(r)) candidates = candidates.filter(i => (i.myRating || 0) >= r); }
         else if (term.startsWith('rate:<')) { const r = parseFloat(term.split('<')[1]); if(!isNaN(r)) candidates = candidates.filter(i => i.myRating !== null && i.myRating !== undefined && i.myRating <= r); }
-        else if (term.startsWith('dir:')) { const d = term.split(':')[1]; candidates = candidates.filter(i => i.director && normalizeString(i.director).includes(d)); }
+        else if (term.startsWith('dir:')) { const d = normalizeString(term.slice(4)); candidates = candidates.filter(i => i.director && normalizeString(i.director).includes(d)); }
         else {
             // 🔧 v4.4.2: قبلاً فقط .filter بود، بدون هیچ اولویتی بین «عنوان دقیقاً همینه» و
             // «یه بازیگرش این چند حرف رو داره» — الان با امتیاز مرتب می‌شه (بند ۹۰ منشور).
@@ -1574,7 +1574,9 @@ document.getElementById('editForm').addEventListener('submit', async (e) => {
         const updated = _cloneMediaRecord(item);
         updated.myRating = editRatVal !== '' ? parseFloat(editRatVal) : null;
         updated.notes = document.getElementById('editNotes').value.trim();
-        updated.imdbLink = document.getElementById('editImdbLink').value.trim();
+        const parsedImdbLink = _parseImdbLinkInput(document.getElementById('editImdbLink').value);
+        updated.imdbLink = parsedImdbLink.link;
+        if (parsedImdbLink.imdbID) updated.imdbID = parsedImdbLink.imdbID;
         updated.watchedTo = document.getElementById('editWatchedTo').value.trim();
         updated.genres = Array.from(document.querySelectorAll('#modalGenreCheckboxes input[name="genres"]:checked')).map(cb => cb.value);
         const saved = await saveData(updated, true);

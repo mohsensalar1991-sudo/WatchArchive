@@ -497,7 +497,7 @@ TOC -->
 
                         <div class="fld">
                             <label class="fld-label" for="imdbLink"><i class="fab fa-imdb"></i> لینک IMDb یا کد TT <span class="fld-hint">(اختیاری؛ دقیق‌ترین راه برای پیدا کردن اثر)</span></label>
-                            <input type="url" id="imdbLink" placeholder="مثال: tt1234567">
+                            <input type="text" inputmode="url" id="imdbLink" placeholder="مثال: tt1234567">
                             <input type="hidden" id="imdbRatingHidden">
                     <input type="hidden" id="runtimeHidden">
                     <input type="hidden" id="directorHidden">
@@ -1059,7 +1059,7 @@ TOC -->
                         </div>
                         <div class="sp-kpis">
                             <div class="sp-kpi"><i class="fas fa-film"></i><b id="healthItemCount">0</b><span>آثار فعال</span></div>
-                            <div class="sp-kpi"><i class="fas fa-hdd"></i><b id="healthDbSize">0 KB</b><span>حجم دیتابیس</span></div>
+                            <div class="sp-kpi" title="حجم تقریبی JSON آثار فعال؛ شامل سطل آشغال، لیست‌ها، بازیگران، گزارش‌ها و تنظیمات نیست"><i class="fas fa-hdd"></i><b id="healthDbSize">0 KB</b><span>حجم JSON آثار فعال</span></div>
                             <div class="sp-kpi"><i class="fas fa-trash-alt"></i><b id="spKpiTrash">0</b><span>در سطل آشغال</span></div>
                             <div class="sp-kpi"><i class="fas fa-shield-alt"></i><b id="spKpiBackup">—</b><span>آخرین بک‌آپ</span></div>
                         </div>
@@ -1122,7 +1122,7 @@ TOC -->
                                     </div>
                                 </div>
                                 <div class="sp-row" data-sp-keys="لاگ گزارش بروزرسانی نگهداری retention">
-                                    <div class="sp-row-text"><div class="sp-label">نگهداری گزارش‌های بروزرسانی</div><div class="sp-desc">گزارش‌های قدیمی‌تر از این مدت پاک می‌شوند تا دیتابیس سبک بماند.</div></div>
+                                    <div class="sp-row-text"><div class="sp-label">نگهداری گزارش‌های بروزرسانی</div><div class="sp-desc">گزارش‌های قدیمی‌تر از این مدت پاک می‌شوند؛ «همیشه نگه‌دار» یعنی همهٔ گزارش‌ها بدون محدودیت تعداد می‌مانند.</div></div>
                                     <div class="sp-row-control">
                                         <select id="settingLogRetention" class="input-select" onchange="saveSetting('logRetentionDays', this.value)">
                                             <option value="0">همیشه نگه‌دار</option>
@@ -1199,7 +1199,7 @@ TOC -->
                         <div class="fld" id="modalWatchedToContainer" style="display:none;"><label class="fld-label" for="editWatchedTo"><i class="fas fa-tv"></i> تا کدام فصل دیده‌ای؟</label><input type="text" id="editWatchedTo"></div>
                     </div>
                     <div class="fld"><label class="fld-label"><i class="fas fa-tags"></i> ژانرها <span class="fld-hint">(انتخاب ۱ تا ۵)</span></label><div class="genre-selector-container"><div id="modalGenreCheckboxes" class="genre-checkbox-grid"></div></div></div>
-                    <div class="fld"><label class="fld-label" for="editImdbLink"><i class="fab fa-imdb"></i> لینک IMDb یا کد TT</label><input type="url" id="editImdbLink"></div>
+                    <div class="fld"><label class="fld-label" for="editImdbLink"><i class="fab fa-imdb"></i> لینک IMDb یا کد TT</label><input type="text" inputmode="url" id="editImdbLink"></div>
                     <div class="fld fld--note" id="editNoteContainer"><label class="fld-label" for="editNotes"><i class="fas fa-pen-alt"></i> یادداشت</label><textarea id="editNotes" oninput="handleModalNoteSuggestions(event,'editNoteSugg')" onfocus="handleModalNoteSuggestions(event,'editNoteSugg')" autocomplete="off"></textarea><div id="editNoteSugg" class="suggestions-dropdown" style="display:none;"></div></div>
                 </div>
                 <div class="md-foot">
