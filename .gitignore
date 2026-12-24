@@ -9,3 +9,9 @@ Thumbs.db
 # پایتون
 __pycache__/
 *.pyc
+
+# خروجی بسته‌بندی ویندوز (PyInstaller)
+build/
+dist/
+build-icon/
+*.spec

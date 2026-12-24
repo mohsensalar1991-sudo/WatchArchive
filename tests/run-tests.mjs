@@ -1889,6 +1889,36 @@ async function testTmdbIdNotFoundUsesItemCooldown() {
   }
 }
 
+function testPosterAppExePackaging() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  if (!/^def _resource_path\(filename\):/m.test(py)) {
+    throw new Error('poster_app.py: هلپر _resource_path برای مسیر آیکن در حالت frozen لازم است (v4.19.3)');
+  }
+  if (!/getattr\(sys, "_MEIPASS"/.test(py)) {
+    throw new Error('poster_app.py: _resource_path باید _MEIPASS را برای exe PyInstaller پشتیبانی کند (v4.19.3)');
+  }
+  if (!/def _set_window_icon\(self\):/.test(py) || !/self\.root\.iconphoto\(True, self\._window_icon\)/.test(py)) {
+    throw new Error('poster_app.py: آیکن پنجره باید با iconphoto و نگه‌داشتن مرجع PhotoImage تنظیم شود (v4.19.3)');
+  }
+  const wf = readFileSync(path.join(rootDir, '.github', 'workflows', 'build-poster-exe.yml'), 'utf8');
+  const workflowNeeds = [
+    ['--icon build-icon/poster_app.ico', 'آیکن exe'],
+    ['--version-file build-icon/version_info.txt', 'متادیتای نسخه'],
+    ['--add-data "build-icon/poster_app.png;."', 'آیکن پنجره'],
+    ['tools/prepare_exe.py', 'اسکریپت آماده‌سازی']
+  ];
+  for (const [needle, label] of workflowNeeds) {
+    if (!wf.includes(needle)) throw new Error(`build-poster-exe.yml: ${label} («${needle}») لازم است (v4.19.3)`);
+  }
+  if (!/pip install requests==[^\s]+ Pillow==[^\s]+ tkinterdnd2==[^\s]+ pyinstaller==[^\s]+/.test(wf)) {
+    throw new Error('build-poster-exe.yml: نسخهٔ کتابخانه‌ها باید ثابت (pinned) باشد (v4.19.3)');
+  }
+  const prep = readFileSync(path.join(rootDir, 'tools', 'prepare_exe.py'), 'utf8');
+  for (const needle of ['.freemilk', 'poster_app.ico', 'poster_app.png', 'version_info.txt']) {
+    if (!prep.includes(needle)) throw new Error(`tools/prepare_exe.py: «${needle}» لازم است (v4.19.3)`);
+  }
+}
+
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
@@ -1944,7 +1974,8 @@ const tests = [
   ['تب بازیگران: content-visibility + contain-intrinsic-size + عکس lazy (v4.18.10)', testActorsTabLazyCss],
   ['دکمهٔ ثبت: padding: 0 30px با انتخابگر .ui-btn.add-submit واقعاً اعمال شود (v4.18.11)', testAddSubmitPaddingSpecificity],
   ['تب بازیگران: دکمه‌ها/حالت خالی/.es/کلاس‌های کارت فیلم با سیستم طراحی هماهنگ (v4.18.11)', testActorsDesignSystemAlignment],
-  ['بروزرسانی خودکار: «شناسه پیدا نشد» → lastUpdated ثابت + استراحت ۷ روزهٔ آیتمی (v4.18.11)', testTmdbIdNotFoundUsesItemCooldown]
+  ['بروزرسانی خودکار: «شناسه پیدا نشد» → lastUpdated ثابت + استراحت ۷ روزهٔ آیتمی (v4.18.11)', testTmdbIdNotFoundUsesItemCooldown],
+  ['poster_app.py: آیکن پنجره/exe + متادیتای نسخه + نسخه‌های pinned ورک‌فلو (v4.19.3)', testPosterAppExePackaging]
 ];
 
 let failed = 0;

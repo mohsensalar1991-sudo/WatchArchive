@@ -4,6 +4,16 @@
 
 ---
 
+## 🟢 v4.19.3 — آیکن و متادیتای ویندوزی exe + نسخه‌های pinned
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (۵۴ تست Node + ۸ تست رفتاری پایتون PASS)
+- [ ] workflow «Build poster_app EXE» سبز است و گام «Prepare icon and version info» آیکن PNG/ICO و `version_info.txt` را بسازد
+- [ ] خواص فایل `WatchArchive-PosterApp-v4.19.3.exe` در ویندوز: نام محصول WatchArchive Poster App، نسخهٔ 4.19.3 و آیکن اختصاصی دیده شود
+- [ ] پنجرهٔ برنامه روی ویندوز آیکن اختصاصی WatchArchive را در نوار عنوان/تسک‌بار نشان دهد
+- [ ] exe بدون نصب پایتون باز شود و انتخاب فایل/دانلود/راهنما/Drag & Drop کار کند
+
+---
+
 ## 🟢 v4.19.2 — نسخهٔ اجرایی ویندوزی پوستر (GitHub Actions + PyInstaller)
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (۵۳ تست Node + ۶ تست رفتاری پایتون PASS)

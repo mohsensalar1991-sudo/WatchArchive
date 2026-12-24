@@ -1,4 +1,4 @@
-# APP_VERSION = 4.19.2
+# APP_VERSION = 4.19.3
 # ================================================================
 # WatchArchive — poster_app.py
 # ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «# ===== N. عنوان =====» شروع می‌شود
@@ -20,6 +20,7 @@
 
 # ===== 1. سربرگ، ورودی‌ها و کتابخانه‌های اختیاری (Header, imports & optional libraries) =====
 import os
+import sys
 import io
 import json
 import queue
@@ -30,7 +31,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, filedialog
 
-APP_VERSION = "4.19.2"
+APP_VERSION = "4.19.3"
 APP_BUILD_DATE = "2026-12-23"
 
 UI_THEME = {
@@ -79,6 +80,11 @@ except ImportError:
     DND_INSTALLED = False
 
 # ===== 2. کلاس اصلی: آغاز و بستن پنجره (App class: init & close) =====
+def _resource_path(filename):
+    # 🔧 v4.19.3: مسیر فایل‌های همراه (مثل آیکن) در حالت اسکریپت یا exe ساخته‌شده با PyInstaller
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, filename)
+
 class PosterDownloaderApp:
     def __init__(self, root):
         self.root = root
@@ -87,6 +93,7 @@ class PosterDownloaderApp:
 
         self.root.title(f"WatchArchive — مدیریت پوسترها v{APP_VERSION}")
         self.root.configure(bg=UI_THEME["bg"])
+        self._set_window_icon()
         self.root.minsize(920, 640)
         self._center_window(1120, 760)
 
@@ -137,6 +144,17 @@ class PosterDownloaderApp:
         self._start_ui_pump()
         self.log("برنامه آماده است. یک فایل پشتیبان انتخاب کن.", "muted")
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+    def _set_window_icon(self):
+        # 🔧 v4.19.3: آیکن اختصاصی پنجره از PNG کنار برنامه (در exe کنار فایل بسته‌بندی می‌شود)
+        icon_path = _resource_path("poster_app.png")
+        if not os.path.isfile(icon_path):
+            return
+        try:
+            self._window_icon = tk.PhotoImage(file=icon_path)
+            self.root.iconphoto(True, self._window_icon)
+        except Exception:
+            pass
 
     def _center_window(self, width, height):
         self.root.update_idletasks()

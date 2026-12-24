@@ -304,5 +304,31 @@ class PosterAppBehaviorTests(unittest.TestCase):
         self.assertEqual(app.dialogs[-1][0][0], "فایل نامعتبر")
 
 
+class ExePackagingBehaviorTests(unittest.TestCase):
+    def test_resource_path_uses_meipass_when_frozen(self):
+        old = getattr(sys, "_MEIPASS", None)
+        try:
+            sys._MEIPASS = "/tmp/_mei123"
+            self.assertEqual(
+                poster_app._resource_path("poster_app.png"),
+                os.path.join("/tmp/_mei123", "poster_app.png"),
+            )
+        finally:
+            if old is None:
+                del sys._MEIPASS
+            else:
+                sys._MEIPASS = old
+        path = poster_app._resource_path("poster_app.png")
+        self.assertEqual(os.path.dirname(path), os.path.dirname(os.path.abspath(poster_app.__file__)))
+
+    def test_set_window_icon_ignores_missing_file(self):
+        app = object.__new__(poster_app.PosterDownloaderApp)
+        app.root = SimpleNamespace(
+            iconphoto=lambda *a, **k: (_ for _ in ()).throw(AssertionError("نباید صدا زده شود"))
+        )
+        app._set_window_icon()
+        self.assertFalse(hasattr(app, "_window_icon"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
