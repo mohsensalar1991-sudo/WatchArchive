@@ -524,13 +524,18 @@ function unlockUI() {
 }
 
 // نمایش منوی انتخاب نوع بازگردانی بک‌آپ (Manifesto 1.5.1)
-function showImportChoiceOverlay(onReplace, onMerge) {
+function showImportChoiceOverlay(onReplace, onMerge, correctedCount = 0) {
     // 🔧 v4.10.0: با ساختار مشترک پنجره‌های پیام (_msgBox) ساخته می‌شود؛ قبلاً HTML و inline-styleِ جداگانه داشت
+    const corrected = Number(correctedCount) || 0;
+    const correctionNote = corrected > 0
+        ? `<div class="message-note"><b>${fmtNum(corrected)} رکورد</b> دارای مقدار نامعتبر بود که هنگام خواندن فایل به‌طور خودکار اصلاح شد.</div>`
+        : '';
     const overlay = _msgBox({
         tone: 'info',
         title: 'انتخاب روش بازگردانی',
         message: 'فایل بک‌آپ با موفقیت خوانده شد. چطور می‌خواهید اطلاعات را اضافه کنید؟',
-        bodyExtra: '<div class="message-note"><b>۱. جایگزینی کامل:</b> آرشیو فعلی شما کاملاً پاک شده و این فایل جایگزین می‌شود.</div>'
+        bodyExtra: correctionNote
+                 + '<div class="message-note"><b>۱. جایگزینی کامل:</b> آرشیو فعلی شما کاملاً پاک شده و این فایل جایگزین می‌شود.</div>'
                  + '<div class="message-note"><b>۲. ادغام (Merge):</b> اطلاعات جدید به آرشیو فعلی شما اضافه می‌شود (بدون حذف موارد قبلی).</div>',
         buttons: [
             { id: 'replace', kind: 'danger', label: 'جایگزینی کامل (خطرناک)' },
@@ -582,7 +587,8 @@ function emptyStateHtml(icon, title, hint = '', opts = {}) {
 
 function sanitizeUrl(url) {
     if (url === null || url === undefined) return '';
-    const cleanUrl = String(url).trim();
+    // حذف کاراکترهای کنترلی پیش از تشخیص پروتکل تا تلاش‌هایی مثل «java\tscript:» رد شوند.
+    const cleanUrl = String(url).replace(/[\u0000-\u001F\u007F]/g, '').trim();
     if (!cleanUrl || cleanUrl === 'N/A') return '';
     // مسیرهای محلی پوستر (نسبی، بدون پروتکل) باید همچنان کار کنند.
     if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanUrl) && !cleanUrl.startsWith('//')) {
@@ -2329,41 +2335,46 @@ function _backupInvalid(section, index, message) {
     throw new Error(`فرمت فایل صحیح نیست: ${section}[${index}] — ${message}`);
 }
 
-function _normalizeBackupText(value, section, index, field, { required = false, trim = false } = {}) {
-    if (value === undefined || value === null) {
-        if (required) _backupInvalid(section, index, `فیلد «${field}» الزامی است`);
-        return '';
+const _BACKUP_DEFAULT_TITLE = '«بدون عنوان»';
+const _BACKUP_DEFAULT_NAME = '«بدون نام»';
+let _backupRecordRepaired = false;
+function _markBackupRepair() { _backupRecordRepaired = true; }
+
+function _normalizeBackupText(value, section, index, field, { required = false, trim = false, fallback = '' } = {}) {
+    let text = '';
+    if (typeof value === 'string') text = value;
+    else if (typeof value === 'number' && Number.isFinite(value)) text = String(value);
+    else if (typeof value === 'boolean') text = String(value);
+    else if (value !== undefined && value !== null) _markBackupRepair();
+    if (trim) text = text.trim();
+    if (required && !text.trim()) {
+        _markBackupRepair();
+        return fallback || _BACKUP_DEFAULT_TITLE;
     }
-    if (typeof value !== 'string' && typeof value !== 'number') {
-        _backupInvalid(section, index, `فیلد «${field}» باید متن باشد`);
-    }
-    const text = String(value);
-    if (required && !text.trim()) _backupInvalid(section, index, `فیلد «${field}» نباید خالی باشد`);
-    return trim ? text.trim() : text;
+    return text;
 }
 
 function _normalizeBackupId(value, section, index, field, { required = false } = {}) {
-    if (value === undefined || value === null || value === '') {
-        if (required) _backupInvalid(section, index, `شناسهٔ «${field}» الزامی است`);
-        return null;
-    }
+    if (value === undefined || value === null || value === '') return null;
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string' && value.trim()) return value.trim();
-    _backupInvalid(section, index, `شناسهٔ «${field}» نامعتبر است`);
+    _markBackupRepair();
+    return null;
 }
 
 function _normalizeBackupIdList(value, section, index, field) {
-    if (value === undefined || value === null) return [];
-    if (!Array.isArray(value)) _backupInvalid(section, index, `فیلد «${field}» باید آرایه باشد`);
+    if (value === undefined || value === null || value === '') return [];
+    if (!Array.isArray(value)) {
+        _markBackupRepair();
+        return [];
+    }
     const seen = new Set();
     const result = [];
     value.forEach(entry => {
-        if ((typeof entry === 'number' && !Number.isFinite(entry)) ||
-            (typeof entry === 'string' && !entry.trim()) ||
-            (typeof entry !== 'number' && typeof entry !== 'string')) {
-            _backupInvalid(section, index, `آیتم نامعتبر در «${field}»`);
-        }
-        const normalized = typeof entry === 'string' ? entry.trim() : entry;
+        let normalized;
+        if (typeof entry === 'number' && Number.isFinite(entry)) normalized = entry;
+        else if (typeof entry === 'string' && entry.trim()) normalized = entry.trim();
+        else { _markBackupRepair(); return; }
         const key = `${typeof normalized}:${normalized}`;
         if (!seen.has(key)) { seen.add(key); result.push(normalized); }
     });
@@ -2371,23 +2382,37 @@ function _normalizeBackupIdList(value, section, index, field) {
 }
 
 function _normalizeBackupInteger(value, section, index, field, { fallback = 0, min = -Infinity } = {}) {
-    if (value === undefined || value === null || value === '') return fallback;
-    const n = typeof value === 'number' ? value : parseInt(value, 10);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n < min) {
-        _backupInvalid(section, index, `فیلد «${field}» باید عدد صحیح باشد`);
-    }
+    if (value === undefined || value === null) return fallback;
+    if (typeof value === 'string' && value.trim() === '') return fallback;
+    let n;
+    if (typeof value === 'number') n = Number.isFinite(value) ? Math.trunc(value) : NaN;
+    else if (typeof value === 'string') n = parseInt(value.trim(), 10);
+    else n = NaN;
+    if (!Number.isFinite(n)) { _markBackupRepair(); return fallback; }
+    if (n < min) { _markBackupRepair(); return fallback; }
+    if (typeof value === 'number' && !Number.isInteger(value)) _markBackupRepair();
     return n;
 }
 
 function _normalizeBackupOptionalInteger(value, section, index, field) {
-    if (value === undefined || value === null || value === '') return null;
-    return _normalizeBackupInteger(value, section, index, field, { fallback: null });
+    if (value === undefined || value === null || value === '' ||
+        (typeof value === 'string' && value.trim() === '')) return null;
+    return _normalizeBackupInteger(value, section, index, field, { fallback: 0 });
 }
 
 function _normalizeBackupRating(value, section, index, field) {
     if (value === undefined || value === null || value === '' || value === 'N/A') return null;
-    const n = typeof value === 'number' ? value : parseFloat(value);
-    if (!Number.isFinite(n)) _backupInvalid(section, index, `فیلد «${field}» باید عددی باشد`);
+    let n;
+    if (typeof value === 'number') n = value;
+    else if (typeof value === 'string') {
+        const text = value.trim();
+        if (!text || /^n\/a$/i.test(text)) return null;
+        n = parseFloat(text);
+    } else {
+        _markBackupRepair();
+        return null;
+    }
+    if (!Number.isFinite(n)) { _markBackupRepair(); return null; }
     return (n < 0 || n > 10) ? null : n;
 }
 
@@ -2395,13 +2420,19 @@ function _normalizeBackupBool(value, section, index, field, fallback = false) {
     if (value === undefined || value === null) return fallback;
     if (typeof value === 'boolean') return value;
     if (value === 0 || value === 1) return value === 1;
-    _backupInvalid(section, index, `فیلد «${field}» باید بولی باشد`);
+    if (typeof value === 'string') {
+        const text = value.trim().toLowerCase();
+        if (text === 'true') return true;
+        if (text === 'false') return false;
+    }
+    _markBackupRepair();
+    return fallback;
 }
 
 function _normalizeBackupDate(value, section, index, field) {
     if (value === undefined || value === null || value === '') return undefined;
     const d = new Date(value);
-    if (isNaN(d.getTime())) _backupInvalid(section, index, `تاریخ «${field}» نامعتبر است`);
+    if (isNaN(d.getTime())) { _markBackupRepair(); return undefined; }
     return d.toISOString();
 }
 
@@ -2409,7 +2440,7 @@ function _normalizeBackupDeletedAt(value, section, index) {
     if (value === undefined || value === null || value === '') return undefined;
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     const d = new Date(value);
-    if (isNaN(d.getTime())) _backupInvalid(section, index, 'فیلد «deletedAt» نامعتبر است');
+    if (isNaN(d.getTime())) { _markBackupRepair(); return undefined; }
     return d.getTime();
 }
 
@@ -2418,28 +2449,71 @@ function _normalizeBackupGenres(value, section, index) {
     let list;
     if (typeof value === 'string') list = value.split(',');
     else if (Array.isArray(value)) list = value;
-    else _backupInvalid(section, index, 'فیلد «genres» باید آرایه باشد');
-    return list.map(genre => {
-        if (typeof genre !== 'string' && typeof genre !== 'number') {
-            _backupInvalid(section, index, 'ژانر نامعتبر در «genres»');
+    else { _markBackupRepair(); return []; }
+    const result = [];
+    list.forEach(genre => {
+        if (typeof genre === 'string' || typeof genre === 'number') {
+            const text = String(genre).trim();
+            if (text) result.push(text);
+        } else {
+            _markBackupRepair();
         }
-        return String(genre).trim();
-    }).filter(Boolean);
+    });
+    return result;
+}
+
+function _normalizeBackupMediaType(value) {
+    if (value === undefined || value === null || value === '') return 'movie';
+    const lower = String(value).trim().toLowerCase();
+    let mapped = 'movie';
+    if (lower === 'series' || lower === 'tv') mapped = 'series';
+    if (value !== mapped) _markBackupRepair();
+    return mapped;
+}
+
+function _normalizeBackupStatus(value) {
+    if (value === undefined || value === null || value === '') return 'watched';
+    const lower = String(value).trim().toLowerCase();
+    let mapped = 'watchlist';
+    if (lower === 'watched') mapped = 'watched';
+    if (value !== mapped) _markBackupRepair();
+    return mapped;
+}
+
+function _normalizeBackupFilmMediaType(value) {
+    if (value === undefined || value === null || value === '') return 'movie';
+    const lower = String(value).trim().toLowerCase();
+    let mapped = 'movie';
+    if (lower === 'tv' || lower === 'series') mapped = 'tv';
+    if (value !== mapped) _markBackupRepair();
+    return mapped;
+}
+
+function _normalizeBackupActorTmdbId(value) {
+    if (value === undefined || value === null || value === '') {
+        _markBackupRepair();
+        return 0;
+    }
+    let n;
+    if (typeof value === 'number') n = Number.isFinite(value) ? Math.trunc(value) : NaN;
+    else if (typeof value === 'string') n = Number(value.trim());
+    else n = NaN;
+    if (!Number.isFinite(n)) { _markBackupRepair(); return 0; }
+    if (typeof value === 'number' && !Number.isInteger(value)) _markBackupRepair();
+    return n;
 }
 
 function _normalizeBackupMedia(item, index) {
     if (!_isPlainObject(item)) _backupInvalid('media', index, 'رکورد باید آبجکت باشد');
     const out = { ...item };
-    out.title = _normalizeBackupText(item.title, 'media', index, 'title', { required: true, trim: true });
-    if (item.id !== undefined && item.id !== null) out.id = _normalizeBackupId(item.id, 'media', index, 'id');
+    out.title = _normalizeBackupText(item.title, 'media', index, 'title', { required: true, trim: true, fallback: _BACKUP_DEFAULT_TITLE });
+    if (item.id !== undefined && item.id !== null) {
+        const id = _normalizeBackupId(item.id, 'media', index, 'id');
+        if (id !== null) out.id = id; else delete out.id;
+    }
 
-    const type = item.type === undefined || item.type === null || item.type === '' ? 'movie' : item.type;
-    if (type !== 'movie' && type !== 'series') _backupInvalid('media', index, 'فیلد «type» باید movie یا series باشد');
-    out.type = type;
-
-    const status = item.status === undefined || item.status === null || item.status === '' ? 'watched' : item.status;
-    if (status !== 'watched' && status !== 'watchlist') _backupInvalid('media', index, 'فیلد «status» باید watched یا watchlist باشد');
-    out.status = status;
+    out.type = _normalizeBackupMediaType(item.type);
+    out.status = _normalizeBackupStatus(item.status);
 
     out.year = _normalizeBackupInteger(item.year, 'media', index, 'year', { fallback: 0 });
     out.runtime = _normalizeBackupInteger(item.runtime, 'media', index, 'runtime', { fallback: 0, min: 0 });
@@ -2458,7 +2532,7 @@ function _normalizeBackupMedia(item, index) {
         out[field] = _normalizeBackupText(item[field], 'media', index, field);
     });
     if (item.watchedTo === undefined || item.watchedTo === null || item.watchedTo === '') out.watchedTo = null;
-    else out.watchedTo = String(_normalizeBackupText(item.watchedTo, 'media', index, 'watchedTo')).trim() || null;
+    else out.watchedTo = _normalizeBackupText(item.watchedTo, 'media', index, 'watchedTo', { trim: true }) || null;
 
     const deletedAt = _normalizeBackupDeletedAt(item.deletedAt, 'media', index);
     if (deletedAt !== undefined) out.deletedAt = deletedAt; else delete out.deletedAt;
@@ -2475,8 +2549,11 @@ function _normalizeBackupMedia(item, index) {
 function _normalizeBackupCollection(col, index) {
     if (!_isPlainObject(col)) _backupInvalid('collections', index, 'رکورد باید آبجکت باشد');
     const out = { ...col };
-    out.name = _normalizeBackupText(col.name, 'collections', index, 'name', { required: true, trim: true });
-    if (col.id !== undefined && col.id !== null) out.id = _normalizeBackupId(col.id, 'collections', index, 'id');
+    out.name = _normalizeBackupText(col.name, 'collections', index, 'name', { required: true, trim: true, fallback: _BACKUP_DEFAULT_NAME });
+    if (col.id !== undefined && col.id !== null) {
+        const id = _normalizeBackupId(col.id, 'collections', index, 'id');
+        if (id !== null) out.id = id; else delete out.id;
+    }
     const createdDate = _normalizeBackupDate(col.createdDate, 'collections', index, 'createdDate');
     if (createdDate !== undefined) out.createdDate = createdDate; else delete out.createdDate;
     return out;
@@ -2485,11 +2562,9 @@ function _normalizeBackupCollection(col, index) {
 function _normalizeBackupFilm(film, index) {
     if (!_isPlainObject(film)) _backupInvalid('actors.filmography', index, 'آیتم باید آبجکت باشد');
     const out = { ...film };
-    out.title = _normalizeBackupText(film.title, 'actors.filmography', index, 'title', { required: true, trim: true });
+    out.title = _normalizeBackupText(film.title, 'actors.filmography', index, 'title', { required: true, trim: true, fallback: _BACKUP_DEFAULT_TITLE });
     out.originalTitle = _normalizeBackupText(film.originalTitle, 'actors.filmography', index, 'originalTitle');
-    const mediaType = film.mediaType === undefined || film.mediaType === null || film.mediaType === '' ? 'movie' : film.mediaType;
-    if (mediaType !== 'movie' && mediaType !== 'tv') _backupInvalid('actors.filmography', index, 'فیلد «mediaType» باید movie یا tv باشد');
-    out.mediaType = mediaType;
+    out.mediaType = _normalizeBackupFilmMediaType(film.mediaType);
     const tmdbId = _normalizeBackupOptionalInteger(film.tmdbId, 'actors.filmography', index, 'tmdbId');
     out.tmdbId = tmdbId;
     out.year = _normalizeBackupOptionalInteger(film.year, 'actors.filmography', index, 'year');
@@ -2505,12 +2580,12 @@ function _normalizeBackupFilm(film, index) {
 function _normalizeBackupActor(actor, index) {
     if (!_isPlainObject(actor)) _backupInvalid('actors', index, 'رکورد باید آبجکت باشد');
     const out = { ...actor };
-    out.name = _normalizeBackupText(actor.name, 'actors', index, 'name', { required: true, trim: true });
-    const tmdbId = _normalizeBackupId(actor.tmdbId, 'actors', index, 'tmdbId', { required: true });
-    const numericTmdbId = typeof tmdbId === 'number' ? tmdbId : Number(tmdbId);
-    if (!Number.isFinite(numericTmdbId)) _backupInvalid('actors', index, 'شناسهٔ «tmdbId» باید عددی باشد');
-    out.tmdbId = numericTmdbId;
-    if (actor.id !== undefined && actor.id !== null) out.id = _normalizeBackupId(actor.id, 'actors', index, 'id');
+    out.name = _normalizeBackupText(actor.name, 'actors', index, 'name', { required: true, trim: true, fallback: _BACKUP_DEFAULT_NAME });
+    out.tmdbId = _normalizeBackupActorTmdbId(actor.tmdbId);
+    if (actor.id !== undefined && actor.id !== null) {
+        const id = _normalizeBackupId(actor.id, 'actors', index, 'id');
+        if (id !== null) out.id = id; else delete out.id;
+    }
 
     const rawGender = actor.gender;
     if (rawGender === 1 || rawGender === '1') out.gender = 'female';
@@ -2563,9 +2638,18 @@ function _prepareImportPayload(data) {
     if (!Array.isArray(rawMedia)) throw new Error('فرمت فایل صحیح نیست: بخش «media» باید آرایه باشد');
     if (!Array.isArray(rawActors)) throw new Error('فرمت فایل صحیح نیست: بخش «actors» باید آرایه باشد');
 
-    const collections = rawCollections.map((col, i) => _normalizeBackupCollection(col, i));
-    const media = rawMedia.map((item, i) => _normalizeBackupMedia(item, i));
-    const actors = rawActors.map((actor, i) => _normalizeBackupActor(actor, i));
+    let correctedCount = 0;
+    const normalizeRecords = (list, normalizer) => list.map((record, i) => {
+        _backupRecordRepaired = false;
+        const normalized = normalizer(record, i);
+        if (_backupRecordRepaired) correctedCount++;
+        return normalized;
+    });
+    const collections = normalizeRecords(rawCollections, _normalizeBackupCollection);
+    const media = normalizeRecords(rawMedia, _normalizeBackupMedia);
+    const actors = normalizeRecords(rawActors, _normalizeBackupActor);
+    _backupRecordRepaired = false;
+    const watchQueue = _normalizeBackupIdList(data.watchQueue, 'backup', 0, 'watchQueue');
     _validateImportChecksum(data.checksum, media, collections, actors);
 
     return {
@@ -2573,7 +2657,8 @@ function _prepareImportPayload(data) {
         media,
         collections,
         actors,
-        watchQueue: _normalizeBackupIdList(data.watchQueue, 'backup', 0, 'watchQueue')
+        watchQueue,
+        correctedCount
     };
 }
 
@@ -2590,11 +2675,13 @@ window.importData = (input) => {
             const data = JSON.parse(e.target.result);
             // ✅ اعتبارسنجی کامل (هر سه checksum و همهٔ رکوردها) پیش از نمایش منوی جایگزینی/ادغام
             const payload = _prepareImportPayload(data);
+            const correctedCount = payload.correctedCount || 0;
 
             // نمایش منوی انتخاب به جای confirm پیش‌فرض
             showImportChoiceOverlay(
-                async () => { await executeImport(payload, true); }, // حالت جایگزینی
-                async () => { await executeImport(payload, false); } // حالت ادغام
+                async () => { await executeImport(payload, true, correctedCount); }, // حالت جایگزینی
+                async () => { await executeImport(payload, false, correctedCount); }, // حالت ادغام
+                correctedCount
             );
             
         } catch (err) { 
@@ -2605,7 +2692,7 @@ window.importData = (input) => {
     reader.readAsText(file);
 };
 
-async function executeImport(data, shouldReplace) {
+async function executeImport(data, shouldReplace, knownCorrectedCount) {
     // ✅ اعتبارسنجی/نرمال‌سازی کامل پیش از باز کردن overlay و پیش از هر clear
     let payload;
     try {
@@ -2615,6 +2702,7 @@ async function executeImport(data, shouldReplace) {
         showToast('خطا در عملیات: ' + err.message, { type: 'error' });
         return false;
     }
+    const correctedCount = Number.isInteger(knownCorrectedCount) ? knownCorrectedCount : (payload.correctedCount || 0);
 
     openOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
     try {
@@ -2775,7 +2863,15 @@ async function executeImport(data, shouldReplace) {
         // refreshCurrentTab() در ادامه اگر تب فعال actors باشد، خودش آن را رندر می‌کند.
         // وجود هر دو باعث double-render سنگین در آرشیوهای با بازیگران زیاد می‌شد.
         refreshCurrentTab();
-        if (queueSaved) showToast('اطلاعات (شامل فیلم‌ها، لیست‌ها و ستاره‌ها) با موفقیت بازگردانی شد.', { type: 'success' });
+        if (queueSaved) {
+            const baseMessage = 'اطلاعات (شامل فیلم‌ها، لیست‌ها و ستاره‌ها) با موفقیت بازگردانی شد.';
+            const message = correctedCount > 0
+                ? `${baseMessage}\n${fmtNum(correctedCount)} رکورد دارای مقدار نامعتبر بود که هنگام خواندن فایل به‌طور خودکار اصلاح شد.`
+                : baseMessage;
+            showToast(message, { type: 'success' });
+        } else if (correctedCount > 0) {
+            showToast(`${fmtNum(correctedCount)} رکورد دارای مقدار نامعتبر بود که هنگام خواندن فایل به‌طور خودکار اصلاح شد.`, { type: 'info' });
+        }
         return queueSaved;
         } catch (err) {
             if (window.EB) window.EB.capture(err, 'executeImport');

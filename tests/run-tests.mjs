@@ -2110,6 +2110,163 @@ async function testLegacyBackupNormalized() {
   if (badFilmography !== false) throw new Error('filmography غیرآرایه باید رد شود');
 }
 
+async function testImportLenientRepairsAndReporting() {
+  resetState();
+  const badMedia = {
+    title: '', type: 'tv', status: 'dropped',
+    year: 'N/A', runtime: 'N/A', apiTotalSeasons: 'unknown', totalEpisodes: 'N/A',
+    isTrashed: 'true', isNewSeasonQueue: 'false', reWatch: 'TRUE', ignoreUpdates: 'false',
+    dateAdded: 'not-a-date', lastUpdated: 'also-bad', deletedAt: 'bad-deleted',
+    genres: ['Drama', { bad: true }], collectionIds: 'not-array'
+  };
+  const cleanMedia = {
+    title: 'Clean Movie', type: 'movie', status: 'watchlist', year: 2020, runtime: 120,
+    apiTotalSeasons: 0, totalEpisodes: 0, myRating: 7, imdbRating: 8, genres: ['Action'],
+    collectionIds: [], isTrashed: false, isNewSeasonQueue: false, reWatch: false, ignoreUpdates: false,
+    notes: '', director: '', actors: '', country: 'USA', imdbID: 'tt1', imdbLink: '', posterUrl: '',
+    watchedTo: null, dateAdded: '2026-01-01T00:00:00.000Z', lastUpdated: '2026-01-01T00:00:00.000Z',
+    updateFailCount: 0
+  };
+  const badActor = {
+    name: 'Bad Actor', tmdbId: 'N/A',
+    filmography: [{
+      title: '', originalTitle: 'Orig', mediaType: 'series',
+      tmdbId: 'N/A', year: 'N/A', character: 'X',
+      voteAverage: 'not-numeric', voteCount: 'N/A'
+    }]
+  };
+  const data = { media: [badMedia, cleanMedia], collections: [], actors: [badActor] };
+  const prepared = JSON.parse(run(`JSON.stringify(_prepareImportPayload(${JSON.stringify(data)}))`));
+  if (prepared.correctedCount !== 2) throw new Error(`تعداد رکوردهای اصلاح‌شده باید ۲ باشد — ${prepared.correctedCount}`);
+
+  const m = prepared.media[0];
+  if (m.title !== '«بدون عنوان»') throw new Error(`عنوان خالی باید «بدون عنوان» شود — ${m.title}`);
+  if (m.type !== 'series') throw new Error(`type=tv باید series شود — ${m.type}`);
+  if (m.status !== 'watchlist') throw new Error(`وضعیت ناشناخته باید watchlist شود — ${m.status}`);
+  if (m.year !== 0 || m.runtime !== 0 || m.apiTotalSeasons !== 0 || m.totalEpisodes !== 0) {
+    throw new Error(`اعداد نامعتبر/N/A باید ۰ شوند — ${JSON.stringify(m)}`);
+  }
+  if (m.isTrashed !== true || m.isNewSeasonQueue !== false || m.reWatch !== true || m.ignoreUpdates !== false) {
+    throw new Error(`بولی‌های متنی باید تبدیل شوند — ${JSON.stringify(m)}`);
+  }
+  for (const field of ['dateAdded', 'lastUpdated', 'deletedAt']) {
+    if (field in m) throw new Error(`تاریخ نامعتبر «${field}» باید حذف شود`);
+  }
+  if (JSON.stringify(m.genres) !== '["Drama"]') throw new Error(`ژانرهای نامعتبر باید حذف شوند — ${JSON.stringify(m.genres)}`);
+  if (JSON.stringify(m.collectionIds) !== '[]') throw new Error('collectionIds غیرآرایه باید [] شود');
+  if (prepared.media[1].year !== 2020 || prepared.media[1].title !== 'Clean Movie') {
+    throw new Error('رکورد سالم نباید دست‌کاری شود');
+  }
+
+  const a = prepared.actors[0];
+  if (a.tmdbId !== 0) throw new Error(`tmdbId نامعتبر باید ۰ شود — ${a.tmdbId}`);
+  const f = a.filmography[0];
+  if (f.title !== '«بدون عنوان»') throw new Error(`عنوان خالی فیلموگرافی باید «بدون عنوان» شود — ${f.title}`);
+  if (f.mediaType !== 'tv') throw new Error(`mediaType=series در فیلموگرافی باید tv شود — ${f.mediaType}`);
+  if (f.tmdbId !== 0 || f.year !== 0 || f.voteAverage !== 0 || f.voteCount !== 0) {
+    throw new Error(`فیلدهای عددی نامعتبر فیلموگرافی باید ۰ شوند — ${JSON.stringify(f)}`);
+  }
+
+  for (const invalid of [
+    { media: [null], collections: [], actors: [] },
+    { media: 'nope', collections: [], actors: [] },
+    { media: [], collections: 'nope', actors: [] },
+    { media: [], collections: [], actors: {} },
+    { media: [], collections: [], actors: [{ name: 'A', tmdbId: 1, filmography: [null] }] }
+  ]) {
+    const ok = await sandbox.executeImport(invalid, true);
+    if (ok !== false) throw new Error(`ساختار خراب باید رد شود — ${JSON.stringify(invalid)}`);
+  }
+
+  resetState();
+  run('globalThis.__origShowToast = showToast; globalThis.__testToasts = []; showToast = (msg) => globalThis.__testToasts.push(String(msg));');
+  try {
+    const ok = await sandbox.executeImport(data, true);
+    if (ok !== true) throw new Error(`ایمپورت بک‌آپ قابل‌ترمیم باید موفق شود — result=${ok}`);
+    const toasts = JSON.parse(run('JSON.stringify(globalThis.__testToasts)'));
+    const countText = String(run('fmtNum(2)'));
+    if (!toasts.some(t => t.includes('اصلاح') && t.includes(countText))) {
+      throw new Error(`تعداد رکوردهای اصلاح‌شده باید به کاربر گزارش شود — ${JSON.stringify(toasts)}`);
+    }
+  } finally {
+    run('showToast = globalThis.__origShowToast; delete globalThis.__origShowToast; delete globalThis.__testToasts;');
+  }
+}
+
+async function testImportRoundTripStorableData() {
+  resetState();
+  const exported = {
+    appVersion: '4.19.5-dev.4', version: 4, date: '2026-01-06T00:00:00.000Z',
+    checksum: { mediaCount: 3, collectionsCount: 1, actorsCount: 1 },
+    media: [
+      {
+        id: 11, title: 'Form Movie', year: '2021', type: 'movie', status: 'watched',
+        imdbID: null, imdbLink: '', genres: ['Drama'], myRating: 8, imdbRating: '7.5',
+        posterUrl: null, director: null, actors: null, notes: '', runtime: 105,
+        country: 'N/A', collectionIds: [1], dateAdded: '2026-01-02T03:04:05.000Z',
+        lastUpdated: '2026-01-02T03:04:05.000Z', apiTotalSeasons: 0, totalEpisodes: 0,
+        watchedTo: null, reWatch: false, isTrashed: false, isNewSeasonQueue: false,
+        ignoreUpdates: false, customField: { keep: 'yes' }
+      },
+      {
+        id: 12, title: 'Trashed Show', year: 2019, type: 'series', status: 'watchlist',
+        imdbID: 'tt0000012', imdbLink: 'https://www.imdb.com/title/tt0000012/', genres: ['Sci-Fi'],
+        myRating: null, imdbRating: null, posterUrl: 'data/posters/tt0000012.jpg', director: '',
+        actors: '', notes: 'note', runtime: 0, country: 'USA', collectionIds: [],
+        dateAdded: '2026-01-01T00:00:00.000Z', lastUpdated: '2026-01-01T00:00:00.000Z',
+        apiTotalSeasons: 2, totalEpisodes: 16, watchedTo: '2', reWatch: true,
+        isTrashed: true, deletedAt: 1767225600000, lastUpdateFailedAt: '2026-01-03T00:00:00.000Z',
+        updateFailCount: 2, isNewSeasonQueue: false, ignoreUpdates: true
+      },
+      { id: 13, title: 'Minimal', year: 0, type: 'movie', status: 'watchlist' }
+    ],
+    collections: [{ id: 1, name: 'Favorites', createdDate: '2026-01-01T00:00:00.000Z' }],
+    actors: [{
+      id: 21, tmdbId: 500, name: 'Actor One', photoUrl: 'data/actor-posters/profiles/500.jpg',
+      gender: 'male', biography: 'bio', birthday: '1970-01-01', placeOfBirth: 'City', imdbId: 'nm1',
+      filmography: [
+        { tmdbId: 900, mediaType: 'movie', title: 'Film A', originalTitle: 'Film A', year: 2001,
+          character: 'Lead', voteAverage: 7.2, voteCount: 100, posterPath: '', imdbId: null },
+        { tmdbId: 901, mediaType: 'tv', title: '', originalTitle: '', year: null,
+          character: 'Guest', voteAverage: 0, voteCount: 0, posterPath: '', imdbId: null }
+      ],
+      addedDate: '2026-01-01T00:00:00.000Z', lastRefreshed: '2026-01-01T00:00:00.000Z',
+      refreshFailCount: 1, lastRefreshFailedAt: '2026-01-05T00:00:00.000Z'
+    }],
+    watchQueue: [11, 12]
+  };
+
+  const first = JSON.parse(run(`JSON.stringify(_prepareImportPayload(${JSON.stringify(exported)}))`));
+  const second = JSON.parse(run(`JSON.stringify(_prepareImportPayload(${JSON.stringify(first)}))`));
+  if (second.correctedCount !== 0) throw new Error(`نرمال‌سازی دوم باید بدون اصلاح باشد — ${second.correctedCount}`);
+  for (const key of ['media', 'collections', 'actors', 'watchQueue']) {
+    if (JSON.stringify(first[key]) !== JSON.stringify(second[key])) {
+      throw new Error(`خروجی نرمال‌سازی برای «${key}» باید idempotent باشد`);
+    }
+  }
+
+  resetState();
+  const ok = await sandbox.executeImport(second, true);
+  if (ok !== true) throw new Error(`ایمپورت بک‌آپ نرمال‌شده باید موفق شود — result=${ok}`);
+  const dbExport = {
+    checksum: {
+      mediaCount: fake.tables.media.length,
+      collectionsCount: fake.tables.collections.length,
+      actorsCount: fake.tables.actors.length
+    },
+    media: JSON.parse(JSON.stringify(fake.tables.media)),
+    collections: JSON.parse(JSON.stringify(fake.tables.collections)),
+    actors: JSON.parse(JSON.stringify(fake.tables.actors)),
+    watchQueue: []
+  };
+  resetState();
+  const ok2 = await sandbox.executeImport(dbExport, true);
+  if (ok2 !== true) throw new Error(`خروجی DB ذخیره‌شده باید دوباره قابل‌ایمپورت باشد — result=${ok2}`);
+  if (fake.tables.media.length !== 3 || fake.tables.collections.length !== 1 || fake.tables.actors.length !== 1) {
+    throw new Error(`ایمپورت رفت‌وبرگشت باید همهٔ رکوردها را برگرداند — media=${fake.tables.media.length} collections=${fake.tables.collections.length} actors=${fake.tables.actors.length}`);
+  }
+}
+
 async function testCollectionDeleteTransactionalAndRamSafe() {
   resetState();
   const collection = { id: 5, name: 'My List', createdDate: new Date().toISOString() };
@@ -2145,6 +2302,9 @@ async function testSanitizeUrlProtocolsAndLocalPaths() {
     dataUri: sanitizeUrl('data:text/html,<script>alert(1)</script>'),
     vb: sanitizeUrl('vbscript:msgbox(1)'),
     spacedJs: sanitizeUrl('  javascript:alert(1)'),
+    javaTab: sanitizeUrl('java\\tscript:alert(1)'),
+    javaNewline: sanitizeUrl('java\\nscript:alert(1)'),
+    javaDel: sanitizeUrl('java\\u007fscript:alert(1)'),
     na: sanitizeUrl('N/A')
   })`));
   if (out.https !== 'https://example.com/poster.jpg?a=1') throw new Error(`https باید مجاز باشد — ${out.https}`);
@@ -2152,7 +2312,7 @@ async function testSanitizeUrlProtocolsAndLocalPaths() {
   if (out.file !== 'file:///C:/WatchArchive/data/posters/tt1.jpg') throw new Error(`file باید برای مسیر محلی مجاز باشد — ${out.file}`);
   if (out.local !== 'data/posters/tt1.jpg') throw new Error(`مسیر نسبی پوستر باید بماند — ${out.local}`);
   if (out.localDot !== './data/actor-posters/profiles/1.jpg') throw new Error(`مسیر ./ پوستر باید بماند — ${out.localDot}`);
-  for (const key of ['javascript', 'dataUri', 'vb', 'spacedJs', 'na']) {
+  for (const key of ['javascript', 'dataUri', 'vb', 'spacedJs', 'javaTab', 'javaNewline', 'javaDel', 'na']) {
     if (out[key] !== '') throw new Error(`sanitizeUrl باید ${key} را رد کند — ${out[key]}`);
   }
   const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
@@ -2440,6 +2600,8 @@ const tests = [
   ['بروزرسانی پس‌زمینه: نتیجهٔ ذخیره (true/false) و امنیت RAM در خطای DB', testBackgroundUpdatePersistenceStatus],
   ['ایمپورت: هر سه شمارندهٔ checksum باید پیش از هر clear بررسی شوند', testImportChecksumAllCountsBeforeClear],
   ['ایمپورت: بک‌آپ قدیمی نرمال شود و فیلدهای نامعتبر رد شوند', testLegacyBackupNormalized],
+  ['ایمپورت: مقادیر قابل‌ترمیم ملایم اصلاح شوند و تعداد رکوردهای اصلاح‌شده گزارش شود', testImportLenientRepairsAndReporting],
+  ['ایمپورت: خروجی هر دادهٔ قابل‌ذخیره در DB باید دوباره قابل‌ایمپورت باشد (رفت‌وبرگشت)', testImportRoundTripStorableData],
   ['کالکشن: حذف کالکشن و به‌روزرسانی آثار باید تراکنشی و امن برای RAM باشد', testCollectionDeleteTransactionalAndRamSafe],
   ['S-01: sanitizeUrl فقط پروتکل‌های مجاز را با new URL بپذیرد و مسیر محلی بماند', testSanitizeUrlProtocolsAndLocalPaths],
   ['D-05: خطای کلید/سهمیه/سرور TMDB باید جدا تشخیص داده شود', testTmdbHttpErrorClassification],
