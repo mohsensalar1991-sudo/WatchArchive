@@ -1919,6 +1919,25 @@ function testPosterAppExePackaging() {
   }
 }
 
+function testPosterAppFrozenOutputDir() {
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  if (!/^def _app_base_dir\(\):/m.test(py)) {
+    throw new Error('poster_app.py: هلپر _app_base_dir برای مسیر خروجی exe لازم است (v4.19.4)');
+  }
+  if (!/getattr\(sys, "frozen", False\)/.test(py) || !/os\.path\.dirname\(os\.path\.abspath\(sys\.executable\)\)/.test(py)) {
+    throw new Error('poster_app.py: _app_base_dir باید در حالت frozen پوشهٔ sys.executable را برگرداند (v4.19.4)');
+  }
+  if (!/script_dir = _app_base_dir\(\)/.test(py)) {
+    throw new Error('poster_app.py: download_process باید مسیر خروجی را از _app_base_dir بگیرد (v4.19.4)');
+  }
+  const procStart = py.indexOf('def download_process(');
+  const procEnd = py.indexOf('\n    def ', procStart + 10);
+  const procBody = py.slice(procStart, procEnd === -1 ? py.length : procEnd);
+  if (/script_dir\s*=\s*os\.path\.dirname\(os\.path\.abspath\(__file__\)\)/.test(procBody)) {
+    throw new Error('poster_app.py: download_process نباید پایهٔ مسیر را مستقیم از __file__ بگیرد (v4.19.4)');
+  }
+}
+
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
@@ -1975,7 +1994,8 @@ const tests = [
   ['دکمهٔ ثبت: padding: 0 30px با انتخابگر .ui-btn.add-submit واقعاً اعمال شود (v4.18.11)', testAddSubmitPaddingSpecificity],
   ['تب بازیگران: دکمه‌ها/حالت خالی/.es/کلاس‌های کارت فیلم با سیستم طراحی هماهنگ (v4.18.11)', testActorsDesignSystemAlignment],
   ['بروزرسانی خودکار: «شناسه پیدا نشد» → lastUpdated ثابت + استراحت ۷ روزهٔ آیتمی (v4.18.11)', testTmdbIdNotFoundUsesItemCooldown],
-  ['poster_app.py: آیکن پنجره/exe + متادیتای نسخه + نسخه‌های pinned ورک‌فلو (v4.19.3)', testPosterAppExePackaging]
+  ['poster_app.py: آیکن پنجره/exe + متادیتای نسخه + نسخه‌های pinned ورک‌فلو (v4.19.3)', testPosterAppExePackaging],
+  ['poster_app.py: پوشهٔ خروجی در حالت exe باید پوشهٔ خود exe باشد نه _MEIPASS (v4.19.4)', testPosterAppFrozenOutputDir]
 ];
 
 let failed = 0;

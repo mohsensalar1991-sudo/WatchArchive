@@ -4,6 +4,15 @@
 
 ---
 
+## 🟢 v4.19.4 — رفع پوشهٔ خروجی در exe تک‌فایلی
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (۵۵ تست Node + ۹ تست رفتاری پایتون PASS)
+- [ ] exe جدید (`WatchArchive-PosterApp-v4.19.4.exe`) کنار یک فایل پشتیبان و `index.html` اجرا شود و بعد از دانلود پوستر، پوشه‌های `data/posters` و `data/actor-posters` کنار خود exe ساخته و پر شوند
+- [ ] بعد از بستن و باز کردن دوبارهٔ exe، پوسترهای دانلودشده سر جایشان باشند و در WatchArchive نمایش داده شوند
+- [ ] اجرای اسکریپتی (`python poster_app.py`) مثل قبل مسیرها را کنار `poster_app.py` بسازد
+
+---
+
 ## 🟢 v4.19.3 — آیکن و متادیتای ویندوزی exe + نسخه‌های pinned
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (۵۴ تست Node + ۸ تست رفتاری پایتون PASS)

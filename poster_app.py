@@ -1,4 +1,4 @@
-# APP_VERSION = 4.19.3
+# APP_VERSION = 4.19.4
 # ================================================================
 # WatchArchive — poster_app.py
 # ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «# ===== N. عنوان =====» شروع می‌شود
@@ -31,7 +31,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, filedialog
 
-APP_VERSION = "4.19.3"
+APP_VERSION = "4.19.4"
 APP_BUILD_DATE = "2026-12-23"
 
 UI_THEME = {
@@ -84,6 +84,13 @@ def _resource_path(filename):
     # 🔧 v4.19.3: مسیر فایل‌های همراه (مثل آیکن) در حالت اسکریپت یا exe ساخته‌شده با PyInstaller
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, filename)
+
+def _app_base_dir():
+    # 🔧 v4.19.4: در exe تک‌فایلی، پوشهٔ خروجی باید پوشهٔ خود exe باشد نه پوشهٔ موقت _MEIPASS
+    # (پوشهٔ موقت بعد از بستن برنامه پاک می‌شود و پوسترهای دانلودشده از بین می‌رفتند).
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
 
 class PosterDownloaderApp:
     def __init__(self, root):
@@ -870,7 +877,7 @@ class PosterDownloaderApp:
             self.reset_ui("عملیات ناموفق بود", "error")
             return
 
-        script_dir = os.path.dirname(os.path.abspath(__file__))
+        script_dir = _app_base_dir()
         
         # 📂 مسیرهای جدید ساختاریافته
         movies_dir = os.path.join(script_dir, 'data', 'posters')

@@ -329,6 +329,29 @@ class ExePackagingBehaviorTests(unittest.TestCase):
         app._set_window_icon()
         self.assertFalse(hasattr(app, "_window_icon"))
 
+    def test_app_base_dir_uses_exe_folder_when_frozen(self):
+        had_frozen = hasattr(sys, "frozen")
+        old_frozen = getattr(sys, "frozen", None)
+        old_executable = sys.executable
+        exe_path = os.path.join(os.sep, "tmp", "AppFolder", "WatchArchive-PosterApp.exe")
+        try:
+            sys.frozen = True
+            sys.executable = exe_path
+            self.assertEqual(
+                poster_app._app_base_dir(),
+                os.path.dirname(os.path.abspath(exe_path)),
+            )
+        finally:
+            if had_frozen:
+                sys.frozen = old_frozen
+            else:
+                del sys.frozen
+            sys.executable = old_executable
+        self.assertEqual(
+            poster_app._app_base_dir(),
+            os.path.dirname(os.path.abspath(poster_app.__file__)),
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
