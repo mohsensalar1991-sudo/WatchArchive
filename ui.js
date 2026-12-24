@@ -564,7 +564,7 @@ async function createNewCollection() {
 
     if (!name || !name.trim()) {
         showToast('ایجاد لیست جدید لغو شد.\nنامی برای لیست وارد نشد.', { type: 'info' });
-        return;
+        return false;
     }
 
     const newCollection = {
@@ -577,10 +577,10 @@ async function createNewCollection() {
         collectionsLibrary.push({ id, ...newCollection });
         loadCollectionsList();
         showToast(`لیست جدید «${newCollection.name}» با موفقیت ایجاد شد.`, { type: 'success' });
+        return true;
     } catch (e) {
-        console.error(e);
-        if (window.EB) window.EB.capture(e, 'createCollection');
-        showToast('خطا در ایجاد لیست جدید.\nلطفاً دوباره تلاش کنید.', { type: 'error' });
+        _reportWriteFailure(e, 'createNewCollection', 'خطا در ایجاد لیست جدید.\nلطفاً دوباره تلاش کنید.');
+        return false;
     }
 }
 
@@ -748,7 +748,8 @@ window.applyCollectionFilter = () => {
 };
 
 async function deleteCurrentCollection() {
-    if (!currentCollectionId) return;
+    if (!currentCollectionId) return false;
+    const collectionId = currentCollectionId;
 
     const isConfirmed = await showCustomConfirm(
         'آیا از حذف این لیست اطمینان دارید؟\n\n' +
@@ -758,59 +759,46 @@ async function deleteCurrentCollection() {
 
     if (!isConfirmed) {
         showToast('حذف لیست لغو شد.\nهیچ تغییری اعمال نشد.', { type: 'info' });
-        return;
+        return false;
     }
-	
-    try {
-        await db.collections.delete(currentCollectionId);
 
-        // رفع باگ: حذف کالکشن از حافظه رم (RAM)
-        collectionsLibrary = collectionsLibrary.filter(c => c.id !== currentCollectionId);
+    // تراکنش حذف کالکشن + به‌روزرسانی همهٔ ارجاع‌ها؛ RAM فقط داخل helper و بعد از موفقیت عوض می‌شود.
+    const result = await deleteCollectionWithMediaRefs(collectionId, 'خطا در حذف لیست.\nلطفاً دوباره تلاش کنید.');
+    if (!result.ok) return false;
 
-        const items = mediaLibrary.filter(
-            i => i.collectionIds && i.collectionIds.includes(currentCollectionId)
-        );
+    currentCollectionId = null;
+    document.getElementById('activeCollectionHeader').style.display = 'none';
+    document.getElementById('collectionItemsList').innerHTML =
+        emptyStateHtml('layer-group', 'یک کالکشن را انتخاب کن', 'یا با «ساخت لیست جدید» یک کالکشن تازه بساز.');
 
-        for (const item of items) {
-            item.collectionIds = item.collectionIds.filter(id => id !== currentCollectionId);
-            await db.media.put(item);
-        }
+    loadCollectionsList();
+    refreshCurrentTab();
 
-        currentCollectionId = null;
-        document.getElementById('activeCollectionHeader').style.display = 'none';
-        document.getElementById('collectionItemsList').innerHTML =
-            emptyStateHtml('layer-group', 'یک کالکشن را انتخاب کن', 'یا با «ساخت لیست جدید» یک کالکشن تازه بساز.');
-
-        loadCollectionsList();
-        refreshCurrentTab();
-
-        showToast(
-            'لیست انتخاب‌شده با موفقیت حذف شد.\n' +
-            'هیچ فیلمی از آرشیو پاک نشده است.',
-            { type: 'success' }
-        );
-    } catch (e) {
-        console.error(e);
-        if (window.EB) window.EB.capture(e, 'deleteCollection');
-        showToast('خطا در حذف لیست.\nلطفاً دوباره تلاش کنید.', { type: 'error' });
-    }
+    showToast(
+        'لیست انتخاب‌شده با موفقیت حذف شد.\n' +
+        'هیچ فیلمی از آرشیو پاک نشده است.',
+        { type: 'success' }
+    );
+    return true;
 }
 
 // ویرایش نام کالکشن فعلی
 window.editCurrentCollectionName = async () => {
-    if (!currentCollectionId) return;
+    if (!currentCollectionId) return false;
     const col = collectionsLibrary.find(c => c.id === currentCollectionId);
-    if (!col) return;
+    if (!col) return false;
 
     // استفاده از Prompt اختصاصی سیستم بر اساس مانیفست
     const newName = await showCustomPrompt('لطفاً نام جدید لیست را وارد کنید:', 'ویرایش نام لیست');
     
     if (newName !== null && newName.trim() !== '' && newName.trim() !== col.name) {
         const safeName = newName.trim();
-        col.name = safeName;
+        const updated = _cloneCollectionRecord(col);
+        updated.name = safeName;
         
         try {
-            await db.collections.put(col);
+            await db.collections.put(updated);
+            _replaceCollectionInRam(updated);
             showToast(`نام لیست به «${safeName}» تغییر یافت.`, { type: 'success' });
             
             // به‌روزرسانی رابط کاربری بدون رفرش کل صفحه
@@ -818,19 +806,21 @@ window.editCurrentCollectionName = async () => {
             titleElRenamed.textContent = safeName;
             titleElRenamed.title = safeName; // 🔧 v4.4.3: tooltip هم باید هم‌زمان عوض بشه
             loadCollectionsList();
-        } catch (e) { if (window.EB) window.EB.capture(e, 'editCurrentCollectionName');
-            console.error(e);
-            showToast('خطا در تغییر نام لیست.', { type: 'error' });
+            return true;
+        } catch (e) {
+            _reportWriteFailure(e, 'editCurrentCollectionName', 'خطا در تغییر نام لیست.');
+            return false;
         }
     }
+    return false;
 };
 
 // خارج کردن فیلم از کالکشن فعلی (بدون انتقال به سطل زباله)
 window.removeFromCurrentCollection = async (id) => {
-    if (!currentCollectionId) return;
+    if (!currentCollectionId) return false;
     
     const item = mediaLibrary.find(i => i.id === id);
-    if (!item) return;
+    if (!item) return false;
 
     // استفاده از Confirm اختصاصی و پیام هشدار صریح
     const isConfirmed = await showCustomConfirm(
@@ -839,21 +829,17 @@ window.removeFromCurrentCollection = async (id) => {
     );
     
     if (isConfirmed) {
-        // حذف آیدی این کالکشن از آرایه کالکشن‌های این فیلم
-        item.collectionIds = item.collectionIds.filter(colId => colId !== currentCollectionId);
-        
-        try {
-            await db.media.put(item);
-            showToast(`«${item.title}» از لیست خارج شد.`, { type: 'info' });
-            
-            // رفرش کردن سریع فقط برای نمایش لیست و شمارنده‌ها
-            renderCurrentCollectionItems();
-            loadCollectionsList();
-        } catch (e) { if (window.EB) window.EB.capture(e, 'removeFromCurrentCollection');
-            console.error(e);
-            showToast('خطا در خارج کردن آیتم از لیست.', { type: 'error' });
-        }
+        const updated = _cloneMediaRecord(item);
+        updated.collectionIds = updated.collectionIds.filter(colId => colId !== currentCollectionId);
+        const ok = await _persistMediaPut(updated, 'removeFromCurrentCollection', 'خطا در خارج کردن آیتم از لیست.');
+        if (!ok) return false;
+
+        showToast(`«${updated.title}» از لیست خارج شد.`, { type: 'info' });
+        renderCurrentCollectionItems();
+        loadCollectionsList();
+        return true;
     }
+    return false;
 };
 
 
@@ -876,38 +862,32 @@ async function addItemToCollection(collectionId) {
             { type: 'error' }
         );
         closeCollectionModal();
-        return;
+        return false;
     }
 
-    if (!item.collectionIds) item.collectionIds = [];
-
-    if (item.collectionIds.includes(collectionId)) {
+    const currentIds = Array.isArray(item.collectionIds) ? item.collectionIds : [];
+    if (currentIds.includes(collectionId)) {
         showToast(
             'این آیتم قبلاً در این لیست وجود دارد.',
             { type: 'warning' }
         );
         closeCollectionModal();
-        return;
+        return false;
     }
 
-    try {
-        item.collectionIds.push(collectionId);
-        await db.media.put(item);
+    const updated = _cloneMediaRecord(item);
+    updated.collectionIds.push(collectionId);
+    const ok = await _persistMediaPut(
+        updated,
+        'addItemToCollection',
+        'خطا در افزودن آیتم به لیست.\n' +
+        'لطفاً دوباره تلاش کنید.'
+    );
+    if (!ok) return false;
 
-        showToast(
-            'آیتم با موفقیت به لیست انتخاب‌شده اضافه شد.',
-            { type: 'success' }
-        );
-    } catch (e) { if (window.EB) window.EB.capture(e, 'addItemToCollection');
-        console.error(e);
-        showToast(
-            'خطا در افزودن آیتم به لیست.\n' +
-            'لطفاً دوباره تلاش کنید.',
-            { type: 'error' }
-        );
-    }
-
+    showToast('آیتم با موفقیت به لیست انتخاب‌شده اضافه شد.', { type: 'success' });
     closeCollectionModal();
+    return true;
 }
 
 
@@ -1510,32 +1490,31 @@ window.closeMarkWatchedModal = () => {
 };
 
 window.submitMarkWatched = async () => {
-    if (!itemToMarkId) return;
+    if (!itemToMarkId) return false;
     const item = mediaLibrary.find(i => i.id === itemToMarkId);
-    if (!item) return;
+    if (!item) return false;
 
     const ratingVal = document.getElementById('mw-rating').value;
     const notesVal = document.getElementById('mw-notes').value;
     const watchedToVal = document.getElementById('mw-watched-to').value;
 
-    item.status = 'watched';
-    item.reWatch = false;
-    item.ignoreUpdates = false;
-    item.isNewSeasonQueue = false;
-    item.myRating = ratingVal !== '' ? parseFloat(ratingVal) : null;
+    const updated = _cloneMediaRecord(item);
+    updated.status = 'watched';
+    updated.reWatch = false;
+    updated.ignoreUpdates = false;
+    updated.isNewSeasonQueue = false;
+    updated.myRating = ratingVal !== '' ? parseFloat(ratingVal) : null;
 
     // 🔧 v4.16.8 (باگ ۸): یادداشت همیشه ست می‌شود تا پاک‌کردنش در «ثبت تماشا» کار کند (مثل مودال ویرایش)
-    item.notes = notesVal.trim();
+    updated.notes = notesVal.trim();
     
     // Logic for Series Progress
-    if (item.type === 'series') {
+    if (updated.type === 'series') {
         if (watchedToVal.trim()) {
-            item.watchedTo = watchedToVal.trim();
-        } else {
+            updated.watchedTo = watchedToVal.trim();
+        } else if (updated.apiTotalSeasons > 0) {
             // If user left it blank, assume they watched everything available
-            if (item.apiTotalSeasons > 0) {
-                item.watchedTo = String(item.apiTotalSeasons);
-            }
+            updated.watchedTo = String(updated.apiTotalSeasons);
         }
     }
 
@@ -1543,17 +1522,23 @@ window.submitMarkWatched = async () => {
     // saveData(item, true) بدون skipRefresh داخلاً refreshCurrentTab() صدا می‌زند (تب watchlist را رندر می‌کند)
     // سپس بلافاصله .click() روی تب watched هم رندر دیگری تریگر می‌کند — دو رندر برای یک عملیات ساده.
     // با skipRefresh=true فقط یک رندر اتفاق می‌افتد: از طریق .click() در ادامه.
-    await saveData(item, true, true);
+    const saved = await saveData(updated, true, true);
+    if (!saved) return false;
+
     closeMarkWatchedModal();
-    showToast(`"${item.title}" به لیست دیده‌شده‌ها منتقل شد`);
+    showToast(`"${updated.title}" به لیست دیده‌شده‌ها منتقل شد`);
     
     // Switch to Watched Tab to see the result (این تنها رندر است)
     document.querySelector('.tab-button[data-tab="watched"]').click();
+    return true;
 };
 
 window.toggleReWatch = async (id) => {
     const item = mediaLibrary.find(i => i.id === id);
-    if(item) { item.reWatch = !item.reWatch; await saveData(item, true); }
+    if (!item) return false;
+    const updated = _cloneMediaRecord(item);
+    updated.reWatch = !updated.reWatch;
+    return await saveData(updated, true);
 };
 
 window.openEditModal = (id) => {
@@ -1581,12 +1566,14 @@ document.getElementById('editForm').addEventListener('submit', async (e) => {
     const item = mediaLibrary.find(i => i.id === id);
     if(item) {
         const editRatVal = document.getElementById('editRating').value;
-        item.myRating = editRatVal !== '' ? parseFloat(editRatVal) : null;
-        item.notes = document.getElementById('editNotes').value.trim();
-        item.imdbLink = document.getElementById('editImdbLink').value.trim();
-        item.watchedTo = document.getElementById('editWatchedTo').value.trim();
-        item.genres = Array.from(document.querySelectorAll('#modalGenreCheckboxes input[name="genres"]:checked')).map(cb => cb.value);
-        await saveData(item, true);
+        const updated = _cloneMediaRecord(item);
+        updated.myRating = editRatVal !== '' ? parseFloat(editRatVal) : null;
+        updated.notes = document.getElementById('editNotes').value.trim();
+        updated.imdbLink = document.getElementById('editImdbLink').value.trim();
+        updated.watchedTo = document.getElementById('editWatchedTo').value.trim();
+        updated.genres = Array.from(document.querySelectorAll('#modalGenreCheckboxes input[name="genres"]:checked')).map(cb => cb.value);
+        const saved = await saveData(updated, true);
+        if (!saved) return;
         closeModal();
         showToast('ویرایش شد');
     }
@@ -1841,19 +1828,22 @@ function _fmtBytes(n) {
 // ذخیره‌ی فوریِ هر تنظیمِ ساده (select/سوییچ) با اعتبارسنجی شِما؛ اثرات جانبیِ هر کلید در SETTING_EFFECTS
 window.saveSetting = async (key, raw) => {
     const r = sanitizeSetting(key, raw);
-    if (!r.ok) { showToast('مقدار انتخاب‌شده معتبر نیست.', { type: 'warning' }); return; }
+    if (!r.ok) { showToast('مقدار انتخاب‌شده معتبر نیست.', { type: 'warning' }); return false; }
     // کوتاه‌کردن مهلت سطل آشغال خطرناکه: اگه آیتمی همین حالا مشمول حذف دائمی می‌شه، اول تأیید بگیر
     if (key === 'trashAutoPurgeDays' && r.value > 0) {
         const n = countTrashOlderThan(r.value);
         if (n > 0) {
             const ok = await showCustomConfirm(`${fmtNum(n)} آیتم در سطل آشغال قدیمی‌تر از ${fmtNum(r.value)} روز است و با این تغییر برای همیشه حذف می‌شود.\n\nادامه می‌دهی؟`, 'حذف خودکار سطل آشغال');
-            if (!ok) { const el = document.getElementById('settingTrashDays'); if (el) el.value = String(appSettings.trashAutoPurgeDays); return; }
+            if (!ok) { const el = document.getElementById('settingTrashDays'); if (el) el.value = String(appSettings.trashAutoPurgeDays); return false; }
         }
     }
-    appSettings[key] = r.value;
-    saveSettingsToStorage();
+    const next = _cloneSettings(appSettings);
+    next[key] = r.value;
+    const saved = await _saveSettingsCandidate(next, `saveSetting:${key}`, 'خطا در ذخیرهٔ تنظیم.');
+    if (!saved) return false;
     if (SETTING_EFFECTS[key]) await SETTING_EFFECTS[key](r.value);
     showToast('تنظیم ذخیره شد.', { type: 'success' });
+    return true;
 };
 
 function updateDatePreview() {
@@ -1910,21 +1900,27 @@ function renderStatsPanelsSetting() {
         <label class="switch"><input type="checkbox" data-panel-toggle="${escapeHtml(p.id)}" ${p.visible ? 'checked' : ''}><span class="slider round"></span></label>
     </div>`).join('');
 }
-function moveStatsPanel(id, dir) {
+async function moveStatsPanel(id, dir) {
     const order = getStatsPanelPlan().map(p => p.id);
     const i = order.indexOf(id), j = i + dir;
-    if (i < 0 || j < 0 || j >= order.length) return;
+    if (i < 0 || j < 0 || j >= order.length) return false;
     [order[i], order[j]] = [order[j], order[i]];
-    appSettings.statsPanelOrder = order;
-    saveSettingsToStorage();
+    const next = _cloneSettings(appSettings);
+    next.statsPanelOrder = order;
+    const saved = await _saveSettingsCandidate(next, 'moveStatsPanel', 'خطا در ذخیرهٔ ترتیب پنل‌ها.');
+    if (!saved) return false;
     renderStatsPanelsSetting();
+    return true;
 }
-function toggleStatsPanel(id, visible) {
+async function toggleStatsPanel(id, visible) {
     const hidden = new Set(Array.isArray(appSettings.statsPanelsHidden) ? appSettings.statsPanelsHidden : []);
     if (visible) hidden.delete(id); else hidden.add(id);
-    appSettings.statsPanelsHidden = [...hidden];
-    saveSettingsToStorage();
+    const next = _cloneSettings(appSettings);
+    next.statsPanelsHidden = [...hidden];
+    const saved = await _saveSettingsCandidate(next, 'toggleStatsPanel', 'خطا در ذخیرهٔ نمایش پنل‌ها.');
+    if (!saved) return false;
     renderStatsPanelsSetting();
+    return true;
 }
 
 // بعد از بازنشانی/ایمپورت: UI + تم + کلاس‌های body + اثرات، همه با هم
@@ -1943,14 +1939,17 @@ function _applySettingsEverywhere() {
 
 async function resetSettingsSection(section) {
     const keys = SETTINGS_SECTIONS[section];
-    if (!keys) return;
+    if (!keys) return false;
     const heading = document.querySelector(`#sp-${section} .sp-section-head h3`);
     const ok = await showCustomConfirm(`همه‌ی تنظیمات «${heading ? heading.textContent : 'این بخش'}» به مقدار پیش‌فرض برمی‌گردد.\n(کلیدهای API و آثار آرشیو دست نمی‌خورند.)`, 'بازنشانی بخش', { tone: 'warning', confirmLabel: 'بازنشانی' });
-    if (!ok) return;
-    keys.forEach(k => { appSettings[k] = Array.isArray(DEFAULT_SETTINGS[k]) ? [...DEFAULT_SETTINGS[k]] : DEFAULT_SETTINGS[k]; });
-    saveSettingsToStorage();
+    if (!ok) return false;
+    const next = _cloneSettings(appSettings);
+    keys.forEach(k => { next[k] = Array.isArray(DEFAULT_SETTINGS[k]) ? [...DEFAULT_SETTINGS[k]] : DEFAULT_SETTINGS[k]; });
+    const saved = await _saveSettingsCandidate(next, `resetSettingsSection:${section}`, 'خطا در بازنشانی تنظیمات.');
+    if (!saved) return false;
     _applySettingsEverywhere();
     showToast('تنظیمات این بخش به پیش‌فرض برگشت.', { type: 'success' });
+    return true;
 }
 
 // --- خروجی/ورودی «فقط تنظیمات» (بدون کلیدهای API و بدون آثار/صف تماشا) ---
@@ -1991,11 +1990,13 @@ async function importSettingsFile(file) {
     if ('trashAutoPurgeDays' in clean) msg += `\nمهلت حذف خودکار سطل آشغال: ${clean.trashAutoPurgeDays ? fmtNum(clean.trashAutoPurgeDays) + ' روز' : 'هرگز'}`;
     msg += '\nکلیدهای API و آثار آرشیو دست نمی‌خورند.';
     const ok = await showCustomConfirm(msg, 'ورود تنظیمات', { tone: 'info', confirmLabel: 'بله، وارد کن' });
-    if (!ok) return;
-    Object.assign(appSettings, clean);
-    saveSettingsToStorage();
+    if (!ok) return false;
+    const next = { ..._cloneSettings(appSettings), ...clean };
+    const saved = await _saveSettingsCandidate(next, 'importSettingsFile', 'خطا در ذخیرهٔ تنظیمات واردشده.');
+    if (!saved) return false;
     _applySettingsEverywhere();
     showToast(`${fmtNum(n)} تنظیم وارد شد.`, { type: 'success' });
+    return true;
 }
 
 async function copyDiagnostics() {
@@ -2196,20 +2197,29 @@ function setupScrollToTopButton() {
 window.clearAllData = async () => {
     const confirmMsg = await showCustomPrompt("هشدار: تمام اطلاعات پاک خواهد شد!\nبرای تایید، عبارت DELETE را با حروف بزرگ تایپ کنید:", "حذف کل آرشیو");
     if (confirmMsg === "DELETE") {
-        await db.media.clear();
-        await db.collections.clear();
-        await db.actors.clear(); // رفع باگ: پاکسازی دیتابیس بازیگران
-        await db.updateLogs.clear(); // 🔧 Fix#12: پاکسازی لاگ‌های آپدیت (مانیفیست اصل ۱۳)
+        try {
+            await db.transaction('rw', db.media, db.collections, db.actors, db.updateLogs, async () => {
+                await db.media.clear();
+                await db.collections.clear();
+                await db.actors.clear();
+                await db.updateLogs.clear();
+            });
+        } catch (e) {
+            _reportWriteFailure(e, 'clearAllData', 'خطا در پاک کردن دیتابیس.\nهیچ تغییری در حافظه اعمال نشد.');
+            return false;
+        }
+
         mediaLibrary = [];
         collectionsLibrary = [];
-        actorsLibrary = []; // رفع باگ: پاکسازی رم بازیگران
-        updateLogsCache = []; // 🔧 Fix#12: پاکسازی کش RAM لاگ‌ها
-        // 🔧 Fix#2: حذف loadData() اضافی — RAM قبلاً خالی شده. مانیفیست اصل ۲۵
+        actorsLibrary = [];
+        updateLogsCache = [];
         refreshCurrentTab();
         showToast('دیتابیس به طور کامل پاک شد', { type: 'success' });
+        return true;
     } else if (confirmMsg !== null) {
         await showCustomAlert('عبارت وارد شده اشتباه است. عملیات لغو شد.', 'خطا در تایید');
     }
+    return false;
 };
 
 window.refreshItemData = async (id) => {
@@ -2353,14 +2363,18 @@ window.refreshItemData = async (id) => {
                 throw new Error(data.Error);
             }
         }
-        // ── اعمال اتمیک تمام تغییرات جمع‌آوری‌شده (مانیفیست اصل #۱۳) ──
-        Object.assign(item, updates);
-        
-		item.lastUpdated = new Date().toISOString();
-		await saveData(item, true);
-		showToast('اطلاعات با موفقیت بروزرسانی شد', { type: 'success' }); 
-		await logUpdate(item.id, item.title, item.type, 'manual', 'success', ['بروزرسانی دستی کامل']);
-		return true;
+        // ── اعمال روی کپی؛ RAM فقط بعد از موفقیت ذخیره در Dexie عوض می‌شود ──
+        const updated = _cloneMediaRecord(item);
+        Object.assign(updated, updates);
+        updated.lastUpdated = new Date().toISOString();
+        const saved = await saveData(updated, true);
+        if (!saved) {
+            await logUpdate(item.id, item.title, item.type, 'manual', 'failed', ['ذخیره در دیتابیس ناموفق']);
+            return false;
+        }
+        showToast('اطلاعات با موفقیت بروزرسانی شد', { type: 'success' }); 
+        await logUpdate(updated.id, updated.title, updated.type, 'manual', 'success', ['بروزرسانی دستی کامل']);
+        return true;
 
         } catch (error) {
             if (window.EB) window.EB.capture(error, `refreshItemData:${item?.title || id}`);
@@ -2646,60 +2660,36 @@ function checkAndRenderNewSeasons() {
 }
 
 window.moveToWatchlistForNewSeason = async (id, btnElement) => {
-    const card = document.getElementById(`radar-card-${id}`);
-    if (card) {
-        card.style.transition = 'all 0.3s ease';
-        card.style.opacity = '0';
-        card.style.transform = 'translateX(-20px)';
-        setTimeout(() => {
-            card.remove();
-            const list = document.getElementById('newSeasonList');
-            if (!list || list.children.length === 0) {
-                document.getElementById('newSeasonAlertContainer').style.display = 'none';
-            }
-        }, 300);
-    }
+    const item = mediaLibrary.find(i => i.id === id);
+    if (!item) return false;
 
-	const item = mediaLibrary.find(i => i.id === id);
-	if (item) {
-		item.status = 'watchlist';
-		item.ignoreUpdates = false;
-		item.isNewSeasonQueue = true;
-		
-		// 🔧 Fix#3: skipRefresh=true + refreshCurrentTab صریح بعد از انیمیشن
-		// قبلاً saveData(item, true, false) فراخوانی می‌شد که داخل خودش refreshCurrentTab را trigger می‌کرد
-		// این باعث می‌شد DOM والد card در وسط انیمیشن حذف شده و انیمیشن از بین برود (باگ‌شناسی #۶۳)
-		// راه‌حل: skipRefresh=true و رفرش صریح در انتهای setTimeout بعد از اتمام انیمیشن
-		setTimeout(async () => {
-			await saveData(item, true, true); // skipRefresh=true
-			showToast(`"${item.title}" به صف ادامه سریال‌ها اضافه شد`);
-			refreshCurrentTab(); // یک رفرش واحد در زمان مناسب
-		}, 350); // کمی بیشتر از 300ms انیمیشن برای اطمینان از اتمام آن
-	}
+    const updated = _cloneMediaRecord(item);
+    updated.status = 'watchlist';
+    updated.ignoreUpdates = false;
+    updated.isNewSeasonQueue = true;
+
+    const saved = await saveData(updated, true, true);
+    if (!saved) return false;
+
+    showToast(`"${updated.title}" به صف ادامه سریال‌ها اضافه شد`);
+    refreshCurrentTab();
+    return true;
 };
 
 window.ignoreSeriesUpdate = async (id, btnElement) => {
     const isConfirmed = await showCustomConfirm('آیا مطمئن هستید که دیگر نمی‌خواهید برای این سریال هشدار فصل جدید دریافت کنید؟', 'نادیده گرفتن سریال');
-    if (!isConfirmed) return;
-
-    const card = document.getElementById(`radar-card-${id}`);
-    if (card) {
-        card.style.transition = 'all 0.3s ease';
-        card.style.opacity = '0';
-        setTimeout(() => {
-            card.remove();
-            const list = document.getElementById('newSeasonList');
-            if (!list || list.children.length === 0) {
-                document.getElementById('newSeasonAlertContainer').style.display = 'none';
-            }
-        }, 300);
-    }
+    if (!isConfirmed) return false;
 
     const item = mediaLibrary.find(i => i.id === id);
-    if (item) {
-        item.ignoreUpdates = true;
-        await saveData(item, true, true);
-    }
+    if (!item) return false;
+
+    const updated = _cloneMediaRecord(item);
+    updated.ignoreUpdates = true;
+    const saved = await saveData(updated, true, true);
+    if (!saved) return false;
+
+    refreshCurrentTab();
+    return true;
 };
 
 window.switchWatchlistTab = (tabName, btn) => {
@@ -2792,29 +2782,41 @@ function updateBulkUI() {
 }
 
 window.bulkDelete = async () => {
-    if (selectedItems.size === 0) return;
+    if (selectedItems.size === 0) return false;
     const isConfirmed = await showCustomConfirm(`آیا مطمئنید که می‌خواهید ${selectedItems.size} آیتم انتخاب شده را حذف کنید؟`, 'حذف گروهی');
-    if (!isConfirmed) return;
-    
-    for (const id of selectedItems) {
+    if (!isConfirmed) return false;
+
+    const now = Date.now();
+    const updatedMedia = [];
+    selectedItems.forEach(id => {
         const item = mediaLibrary.find(i => i.id === id);
-        if (item) {
-            item.isTrashed = true;
-            item.deletedAt = Date.now();
-            await db.media.put(item);
-        }
+        if (!item) return;
+        const copy = _cloneMediaRecord(item);
+        copy.isTrashed = true;
+        copy.deletedAt = now;
+        updatedMedia.push(copy);
+    });
+    if (updatedMedia.length === 0) return false;
+
+    try {
+        await db.media.bulkPut(updatedMedia);
+    } catch (e) {
+        _reportWriteFailure(e, 'bulkDelete', 'خطا در حذف گروهی.\nهیچ موردی تغییر نکرد.');
+        return false;
     }
-    toggleBulkMode(); 
+    updatedMedia.forEach(_replaceMediaInRam);
+    toggleBulkMode();
     refreshCurrentTab();
     showToast('آیتم‌های انتخاب شده به سطل آشغال منتقل شدند.', { type: 'info' });
+    return true;
 };
 
 window.bulkAddToCollection = async () => {
-    if (selectedItems.size === 0) return;
+    if (selectedItems.size === 0) return false;
     const collections = Array.isArray(collectionsLibrary) ? collectionsLibrary : [];
     if (collections.length === 0) {
         await showCustomAlert('هیچ لیستی وجود ندارد. ابتدا در تب "کالکشن‌ها" یک لیست بسازید.', 'لیستی یافت نشد');
-        return;
+        return false;
     }
 
     let msg = "شماره لیست مورد نظر را وارد کنید:\n";
@@ -2823,31 +2825,41 @@ window.bulkAddToCollection = async () => {
     });
 
     const choice = await showCustomPrompt(msg, 'افزودن گروهی به لیست');
-    if (choice === null) return; 
+    if (choice === null) return false;
 
     const selectedIndex = parseInt(choice) - 1;
 
     if (!isNaN(selectedIndex) && collections[selectedIndex]) {
         const targetColId = collections[selectedIndex].id;
-        let addedCount = 0;
-        for (const id of selectedItems) {
+        const updatedMedia = [];
+        selectedItems.forEach(id => {
             const item = mediaLibrary.find(i => i.id === id);
-            if (item) {
-                if (!item.collectionIds) item.collectionIds = [];
-                if (!item.collectionIds.includes(targetColId)) {
-                    item.collectionIds.push(targetColId);
-                    await db.media.put(item); 
-                    addedCount++;
-                }
+            if (!item) return;
+            const copy = _cloneMediaRecord(item);
+            if (!copy.collectionIds.includes(targetColId)) {
+                copy.collectionIds.push(targetColId);
+                updatedMedia.push(copy);
             }
+        });
+
+        if (updatedMedia.length) {
+            try {
+                await db.media.bulkPut(updatedMedia);
+            } catch (e) {
+                _reportWriteFailure(e, 'bulkAddToCollection', 'خطا در افزودن گروهی به لیست.\nهیچ موردی تغییر نکرد.');
+                return false;
+            }
+            updatedMedia.forEach(_replaceMediaInRam);
         }
-        showToast(`${addedCount} آیتم به لیست "${collections[selectedIndex].name}" اضافه شد.`, { type: 'success' });
-        toggleBulkMode(); 
-        
+
+        showToast(`${updatedMedia.length} آیتم به لیست "${collections[selectedIndex].name}" اضافه شد.`, { type: 'success' });
+        toggleBulkMode();
         loadCollectionsList();
         refreshCurrentTab();
+        return true;
     } else {
         await showCustomAlert('شماره وارد شده نامعتبر بود.', 'خطا در انتخاب');
+        return false;
     }
 };
 
@@ -2924,12 +2936,12 @@ window.pickRandomMovie = () => {
 // === ارتقای دکتر دیتابیس جامع و شفای خاموش (Database Doctor) ===
 async function runSilentHealer() {
     const fixedItems = [];
-    let needsSave = false;
     
     // استخراج لیست IDهای معتبر کالکشن‌ها برای پیدا کردن تگ‌های یتیم
     const validCollectionIds = (typeof collectionsLibrary !== 'undefined' ? collectionsLibrary : []).map(c => c.id);
 
-    mediaLibrary.forEach(item => {
+    mediaLibrary.forEach(original => {
+        const item = _cloneMediaRecord(original);
         let changed = false;
 
         // 1. اصلاح سال و زمان (جلوگیری از فاجعه ذخیره NaN در دیتابیس)
@@ -3000,20 +3012,19 @@ async function runSilentHealer() {
             }
         }
 
-        if (changed) {
-            fixedItems.push(item);
-            needsSave = true;
-        }
+        if (changed) fixedItems.push(item);
     });
 
-    if (needsSave && fixedItems.length > 0) {
+    if (fixedItems.length > 0) {
+        try {
+            await db.media.bulkPut(fixedItems);
+        } catch (e) {
+            _reportWriteFailure(e, 'runSilentHealer', 'خطا در پاک‌سازی خودکار داده‌های ناسازگار.');
+            return false;
+        }
+        // همگام سازی فقط بعد از موفقیت DB
+        fixedItems.forEach(_replaceMediaInRam);
         console.log(`Database Doctor: Fixed ${fixedItems.length} corrupted items.`);
-        await db.media.bulkPut(fixedItems);
-        // همگام سازی در لحظه با RAM
-        fixedItems.forEach(fixed => {
-            const idx = mediaLibrary.findIndex(m => m.id === fixed.id);
-            if (idx !== -1) mediaLibrary[idx] = fixed;
-        });
         showToast(`دکتر آرشیو: ${fixedItems.length} داده کثیف و تگ یتیم در پس‌زمینه پاکسازی شد.`, { type: 'success' });
         return true; // 🔧 Fix#13: مانیفیست Regression#7 — UI فقط روی true واکنش نشان دهد
     }
@@ -3244,8 +3255,9 @@ function renderWatchQueue() {
     const validIds = new Set(mediaLibrary.filter(i => i.status === 'watchlist' && !i.isTrashed).map(i => i.id));
     const cleaned = appSettings.watchQueue.filter(id => validIds.has(id));
     if (cleaned.length !== appSettings.watchQueue.length) {
-        appSettings.watchQueue = cleaned;
-        saveSettingsToStorage();
+        const next = _cloneSettings(appSettings);
+        next.watchQueue = cleaned;
+        _saveSettingsCandidate(next, 'renderWatchQueue', 'خطا در ذخیرهٔ پاک‌سازی صف تماشا.');
     }
 
     // 🆕 v4.4.2: برخلاف پاک‌سازیِ بالا، نمایش صف از فیلتر نوع (همه/فقط‌فیلم/فقط‌سریال) پیروی
@@ -3314,48 +3326,60 @@ function renderWatchQueue() {
     }
 }
 
-window.toggleWatchQueue = (id) => {
-    const idx = appSettings.watchQueue.indexOf(id);
+window.toggleWatchQueue = async (id) => {
+    const next = _cloneSettings(appSettings);
+    const idx = next.watchQueue.indexOf(id);
+    let message;
     if (idx === -1) {
-        appSettings.watchQueue.push(id); // اضافه به انتهای صف — پین‌کردن دستیه، نه خودکار
-        showToast('به صف تماشا اضافه شد');
+        next.watchQueue.push(id); // اضافه به انتهای صف — پین‌کردن دستیه، نه خودکار
+        message = 'به صف تماشا اضافه شد';
     } else {
-        appSettings.watchQueue.splice(idx, 1);
-        showToast('از صف تماشا حذف شد');
+        next.watchQueue.splice(idx, 1);
+        message = 'از صف تماشا حذف شد';
     }
-    saveSettingsToStorage();
+    const saved = await _saveSettingsCandidate(next, 'toggleWatchQueue', 'خطا در ذخیرهٔ صف تماشا.');
+    if (!saved) return false;
+    showToast(message);
     refreshCurrentTab();
+    return true;
 };
 
-window.moveQueueItem = (id, direction) => {
+window.moveQueueItem = async (id, direction) => {
     // 🔧 v4.4.2: اگه فیلتر نوع فعال باشه، همسایه‌ی خام توی آرایه‌ی کامل ممکنه از نوع دیگه
     // (نامرئی توی نمای فعلی) باشه — جابه‌جایی باهاش هیچ تغییر قابل‌مشاهده‌ای نداره. به‌جاش
     // همسایه رو بین آیتم‌های *نمایش‌داده‌شده* پیدا می‌کنیم، بعد موقعیت واقعی همون دو تا رو
     // توی آرایه‌ی اصلی جابه‌جا می‌کنیم.
-    const visibleQueue = appSettings.watchQueue.filter(qid => {
+    const queue = appSettings.watchQueue;
+    const visibleQueue = queue.filter(qid => {
         const it = mediaLibrary.find(i => i.id === qid);
         return it && (watchlistTypeFilter === 'all' || it.type === watchlistTypeFilter);
     });
     const visibleIdx = visibleQueue.indexOf(id);
-    if (visibleIdx === -1) return;
+    if (visibleIdx === -1) return false;
     const neighborVisibleIdx = direction === 'up' ? visibleIdx - 1 : visibleIdx + 1;
-    if (neighborVisibleIdx < 0 || neighborVisibleIdx >= visibleQueue.length) return;
+    if (neighborVisibleIdx < 0 || neighborVisibleIdx >= visibleQueue.length) return false;
     const neighborId = visibleQueue[neighborVisibleIdx];
 
-    const realIdxA = appSettings.watchQueue.indexOf(id);
-    const realIdxB = appSettings.watchQueue.indexOf(neighborId);
-    [appSettings.watchQueue[realIdxA], appSettings.watchQueue[realIdxB]] = [appSettings.watchQueue[realIdxB], appSettings.watchQueue[realIdxA]];
-    saveSettingsToStorage();
+    const realIdxA = queue.indexOf(id);
+    const realIdxB = queue.indexOf(neighborId);
+    const next = _cloneSettings(appSettings);
+    [next.watchQueue[realIdxA], next.watchQueue[realIdxB]] = [next.watchQueue[realIdxB], next.watchQueue[realIdxA]];
+    const saved = await _saveSettingsCandidate(next, 'moveQueueItem', 'خطا در ذخیرهٔ ترتیب صف تماشا.');
+    if (!saved) return false;
     refreshCurrentTab();
+    return true;
 };
 
-window.pinQueueToTop = (id) => {
+window.pinQueueToTop = async (id) => {
     const idx = appSettings.watchQueue.indexOf(id);
-    if (idx <= 0) return; // از قبل بالاست یا اصلاً توی صف نیست
-    appSettings.watchQueue.splice(idx, 1);
-    appSettings.watchQueue.unshift(id);
-    saveSettingsToStorage();
+    if (idx <= 0) return false; // از قبل بالاست یا اصلاً توی صف نیست
+    const next = _cloneSettings(appSettings);
+    next.watchQueue.splice(idx, 1);
+    next.watchQueue.unshift(id);
+    const saved = await _saveSettingsCandidate(next, 'pinQueueToTop', 'خطا در ذخیرهٔ صف تماشا.');
+    if (!saved) return false;
     refreshCurrentTab();
+    return true;
 };
 
 // ===== 20. سطل آشغال (Trash) =====
@@ -3460,25 +3484,28 @@ function _trashCardHtml(item, retention) {
 // Restore From Trash (Instant UI Update)
 // ===============================
 async function restoreFromTrash(id) {
-    // پیدا کردن خودِ آیتم در حافظه RAM (به جای کپی گرفتن از دیتابیس)
     const item = mediaLibrary.find(i => i.id === id);
-    
-    if (item) {
-        item.isTrashed = false;
-        delete item.deletedAt;
-        await db.media.put(item);
-        showToast(`«${item.title}» به آرشیو بازگشت.`, { type: 'success' });
-        renderTrash(); 
-        refreshCurrentTab();
-    }
+    if (!item) return false;
+
+    const updated = _cloneMediaRecord(item);
+    updated.isTrashed = false;
+    delete updated.deletedAt;
+
+    const ok = await _persistMediaPut(updated, 'restoreFromTrash', 'خطا در بازگردانی آیتم از سطل آشغال.');
+    if (!ok) return false;
+
+    showToast(`«${updated.title}» به آرشیو بازگشت.`, { type: 'success' });
+    renderTrash();
+    refreshCurrentTab();
+    return true;
 }
 
 // ===============================
-// Delete Forever (Instant UI Update)
+// Delete Forever (Safe DB-first update)
 // ===============================
 async function deleteForever(id) {
     const item = mediaLibrary.find(i => i.id === id);
-    if (!item) return;
+    if (!item) return false;
 
     const isConfirmed = await showCustomConfirm(
         `آیا مطمئن هستید که می‌خواهید «${item.title}» را برای همیشه حذف کنید؟\n\n` +
@@ -3487,14 +3514,18 @@ async function deleteForever(id) {
     );
 
     if (isConfirmed) {
-        await db.media.delete(id);
-        
+        try {
+            await db.media.delete(id);
+        } catch (e) {
+            _reportWriteFailure(e, 'deleteForever', 'خطا در حذف دائمی آیتم.');
+            return false;
+        }
         mediaLibrary = mediaLibrary.filter(i => i.id !== id);
-
         showToast('آیتم برای همیشه حذف شد.', { type: 'info' });
-        
         renderTrash();
+        return true;
     }
+    return false;
 }
 
 // ===== 21. پیشنهاد هوشمند یادداشت‌ها (Smart notes) =====
@@ -3693,7 +3724,7 @@ window.confirmAddActor = async (tmdbId, name) => {
     if (actorsLibrary.some(a => a.tmdbId === tmdbId)) {
         showToast(`«${name}» از قبل در لیست ستاره‌های شما است.`, { type: 'info' });
         document.getElementById('actorSearchResults').style.display = 'none';
-        return;
+        return false;
     }
 
     lockUI('در حال دریافت فیلموگرافی...');
@@ -3727,11 +3758,11 @@ window.confirmAddActor = async (tmdbId, name) => {
 
         showToast(`«${name}» به ستاره‌های مورد علاقه اضافه شد.`, { type: 'success' });
         renderActorsTab();
+        return true;
 
     } catch (err) {
-        console.error('Add actor error:', err);
-        if (window.EB) window.EB.capture(err, 'addActorToLibrary');
-        showToast('خطا در افزودن بازیگر. دوباره تلاش کنید.', { type: 'error' });
+        _reportWriteFailure(err, 'confirmAddActor', 'خطا در افزودن بازیگر. دوباره تلاش کنید.');
+        return false;
     } finally {
         unlockUI();
     }
@@ -3993,10 +4024,14 @@ async function _silentGenderFixer(actorsWithoutGender) {
                                       data.gender === 2 ? 'male'   : 'unknown';
 
                 if (fetchedGender !== 'unknown' && fetchedGender !== actor.gender) {
-                    // آپدیت در RAM
-                    actor.gender = fetchedGender;
-                    // آپدیت در Dexie (بدون لاگ — عملیات خاموش)
-                    await db.actors.put(actor);
+                    const updated = _cloneActorRecord(actor);
+                    updated.gender = fetchedGender;
+                    try {
+                        await db.actors.put(updated);
+                    } catch (e) {
+                        continue;
+                    }
+                    _replaceActorInRam(updated);
                     anyFixed = true;
                     console.log(`[GenderFixer] ${actor.name}: gender set to ${fetchedGender}`);
                 }
@@ -4214,7 +4249,7 @@ function renderActorCard(actor, libIndex) {
 
 // افزودن فیلم/سریال از کارت بازیگر به لیست تماشا
 window.addFilmFromActorCard = async (title, year, imdbId, mediaType) => {
-    if (!title) return;
+    if (!title) return false;
 
     // Trash Scope Prevention — بررسی تکراری فقط در آیتم‌های فعال
     const activeLibrary = mediaLibrary.filter(m => !m.isTrashed);
@@ -4226,7 +4261,7 @@ window.addFilmFromActorCard = async (title, year, imdbId, mediaType) => {
 
     if (alreadyExists) {
         showToast(`«${title}» از قبل در آرشیو شما وجود دارد.`, { type: 'info' });
-        return;
+        return false;
     }
 
     const newItem = {
@@ -4251,35 +4286,36 @@ window.addFilmFromActorCard = async (title, year, imdbId, mediaType) => {
     };
 
     // skipRefresh=true چون خودمان renderActorsTab را صدا می‌زنیم
-    await saveData(newItem, false, true);
+    const saved = await saveData(newItem, false, true);
+    if (!saved) return false;
     showToast(`«${title}» به لیست تماشا اضافه شد.`, { type: 'success' });
     // رندر مجدد تا وضعیت در کارت‌های بازیگر آپدیت شود
     renderActorsTab();
+    return true;
 };
 
 // رفرش دستی فیلموگرافی یک بازیگر (با Polite Delay مطابق مانیفیست اصل ۵)
 window.refreshActorData = async (actorId) => {
     const actor = actorsLibrary.find(a => a.id === actorId);
-    if (!actor) return;
+    if (!actor) return false;
 
     if (!appSettings.tmdbApiKey) {
         showToast('کلید TMDB در تنظیمات وارد نشده است.', { type: 'warning' });
-        return;
+        return false;
     }
 
     lockUI(`در حال بروزرسانی اطلاعات «${actor.name}»...`);
     try {
-        // Polite Delay مطابق مانیفیست اصل ۵ (قبل از اولین درخواست)
+        // Polite Delay مطابق مانیفست اصل ۵ (قبل از اولین درخواست)
         await new Promise(r => setTimeout(r, 1000));
 
         // 🔧 v4.17.2 (باگ ۱۷): پشت‌سرهم با وقفهٔ ۱ ثانیه (بند ۵ منشور) — قبلاً Promise.all هر دو را هم‌زمان می‌فرستاد
         const { details, filmography } = await fetchActorFullData(actor.tmdbId);
 
         // 🔧 Fix (مانیفیست اصل #۱۳ — Atomic RAM Mutation Pattern):
-        // تمام فیلدهای جدید ابتدا در یک آبجکت موقت جمع‌آوری و سپس با Object.assign
-        // یکجا اعمال می‌شوند تا اگر خطایی بین‌راه رخ دهد، بازیگر در RAM با ترکیب
-        // ناسازگاری از داده‌های قدیم/جدید (مثلاً filmography جدید ولی gender قدیمی) گیر نکند.
-        const updates = {
+        // همه‌ی مقادیر جدید ابتدا در کپی جمع‌آوری و فقط بعد از موفقیت Dexie در RAM جایگزین می‌شوند.
+        const updated = _cloneActorRecord(actor);
+        Object.assign(updated, {
             filmography:    filmography,
             photoUrl:       details.photoUrl,
             gender:         details.gender,
@@ -4288,19 +4324,19 @@ window.refreshActorData = async (actorId) => {
             placeOfBirth:   details.placeOfBirth,
             imdbId:         details.imdbId,
             lastRefreshed:  new Date().toISOString()
-        };
-        Object.assign(actor, updates);
+        });
 
-        // ذخیره در Dexie
-        await db.actors.put(actor);
+        // ذخیره در Dexie، سپس RAM
+        await db.actors.put(updated);
+        _replaceActorInRam(updated);
 
-        showToast(`فیلموگرافی «${actor.name}» بروز شد.`, { type: 'success' });
+        showToast(`فیلموگرافی «${updated.name}» بروز شد.`, { type: 'success' });
         renderActorsTab();
+        return true;
 
     } catch (err) {
-        console.error('Refresh actor error:', err);
-        if (window.EB) window.EB.capture(err, `refreshActorData:${actor?.name || actorId}`);
-        showToast('خطا در بروزرسانی. دوباره تلاش کنید.', { type: 'error' });
+        _reportWriteFailure(err, `refreshActorData:${actor?.name || actorId}`, 'خطا در بروزرسانی. دوباره تلاش کنید.');
+        return false;
     } finally {
         unlockUI();
     }
@@ -4309,20 +4345,26 @@ window.refreshActorData = async (actorId) => {
 // حذف بازیگر از لیست
 window.deleteActor = async (actorId) => {
     const actor = actorsLibrary.find(a => a.id === actorId);
-    if (!actor) return;
+    if (!actor) return false;
 
     const confirmed = await showCustomConfirm(
         `آیا می‌خواهید «${actor.name}» را از لیست ستاره‌های مورد علاقه حذف کنید؟`,
         'حذف بازیگر'
     );
 
-    if (!confirmed) return;
+    if (!confirmed) return false;
 
-    await db.actors.delete(actorId);
+    try {
+        await db.actors.delete(actorId);
+    } catch (e) {
+        _reportWriteFailure(e, 'deleteActor', 'خطا در حذف بازیگر از لیست.');
+        return false;
+    }
     actorsLibrary = actorsLibrary.filter(a => a.id !== actorId);
 
     showToast(`«${actor.name}» از لیست حذف شد.`, { type: 'info' });
     renderActorsTab();
+    return true;
 };
 
 // ===== 23. پنل Error Boundary (Error boundary panel) =====

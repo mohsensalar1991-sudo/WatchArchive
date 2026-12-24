@@ -132,7 +132,12 @@ function makeDocument() {
 function createFakeDexie() {
   const tables = { media: [], collections: [], actors: [], updateLogs: [], settings: [] };
   const seq = { media: 0, collections: 0, actors: 0, updateLogs: 0 };
-  const control = { failMediaAddAt: Infinity, mediaAddCalls: 0 };
+  const control = {
+    failMediaAddAt: Infinity,
+    mediaAddCalls: 0,
+    failMediaPut: false,
+    failMediaBulkPut: false
+  };
 
   const makeTable = (name) => ({
     toArray: async () => tables[name].map(x => ({ ...x })),
@@ -150,6 +155,7 @@ function createFakeDexie() {
       return id;
     },
     put: async (obj) => {
+      if (name === 'media' && control.failMediaPut) throw new Error('simulated media.put failure');
       const i = tables[name].findIndex(x => x.id === obj.id);
       if (i >= 0) tables[name][i] = { ...obj }; else tables[name].push({ ...obj });
       return obj.id;
@@ -164,6 +170,7 @@ function createFakeDexie() {
       tables[name] = tables[name].filter(x => !set.has(x.id));
     },
     bulkPut: async (arr) => {
+      if (name === 'media' && control.failMediaBulkPut) throw new Error('simulated media.bulkPut failure');
       for (const obj of arr) {
         const i = tables[name].findIndex(x => x.id === obj.id);
         if (i >= 0) tables[name][i] = { ...obj }; else tables[name].push({ ...obj });
@@ -260,6 +267,8 @@ function resetState() {
   storageMap.delete('lastActorUpdateDate');
   fake.control.failMediaAddAt = Infinity;
   fake.control.mediaAddCalls = 0;
+  fake.control.failMediaPut = false;
+  fake.control.failMediaBulkPut = false;
 }
 
 function state() {
@@ -891,7 +900,7 @@ function testImportDataResetsInput() {
   }
 }
 
-function testSaveBehaviorSettingsOwnSave() {
+async function testSaveBehaviorSettingsOwnSave() {
   resetState();
   const origToast = sandbox.showToast;
   const toasts = [];
@@ -900,7 +909,7 @@ function testSaveBehaviorSettingsOwnSave() {
     run(`appSettings.defaultTab = 'watched';`);
     sandbox.document.getElementById('settingDefaultTab').value = 'stats';
     // فیلدهای نمایشی خالی/نامعتبر — ذخیرهٔ رفتاری نباید به اعتبارسنجی آن‌ها گره بخورد
-    sandbox.saveBehaviorSettings();
+    await sandbox.saveBehaviorSettings();
     const tab = run(`appSettings.defaultTab`);
     if (tab !== 'stats') throw new Error(`saveBehaviorSettings باید defaultTab را ذخیره کند — الان ${tab}`);
     if (!toasts.length || toasts[0].type !== 'success' || !String(toasts[0].msg).includes('رفتاری')) {
@@ -1938,9 +1947,119 @@ function testPosterAppFrozenOutputDir() {
   }
 }
 
+async function testSaveDataFailureKeepsRam() {
+  resetState();
+  const original = { ...makeMedia(1), id: 10, title: 'Original' };
+  run(`mediaLibrary = [${JSON.stringify(original)}];`);
+  fake.tables.media = [{ ...original }];
+
+  fake.control.failMediaPut = true;
+  const failed = await sandbox.saveData({ ...original, title: 'Changed' }, true, true);
+  if (failed !== false) throw new Error('saveData باید در خطای DB مقدار false برگرداند');
+  if (run('mediaLibrary[0].title') !== 'Original') throw new Error('خطای DB نباید شیء RAM را تغییر دهد');
+  if (fake.tables.media[0].title !== 'Original') throw new Error('خطای DB نباید رکورد دیتابیس را تغییر دهد');
+
+  fake.control.failMediaPut = false;
+  const saved = await sandbox.saveData({ ...original, title: 'Changed' }, true, true);
+  if (saved !== true) throw new Error('saveData باید در موفقیت مقدار true برگرداند');
+  if (run('mediaLibrary[0].title') !== 'Changed') throw new Error('پس از موفقیت باید RAM به‌روز شود');
+  if (fake.tables.media[0].title !== 'Changed') throw new Error('پس از موفقیت باید رکورد دیتابیس به‌روز شود');
+
+  fake.control.failMediaAddAt = 1;
+  fake.control.mediaAddCalls = 0;
+  const addFailed = await sandbox.saveData({ ...makeMedia(9), title: 'New' }, false, true);
+  if (addFailed !== false || run('mediaLibrary.length') !== 1) throw new Error('خطای افزودن نباید مورد تازه‌ای به RAM اضافه کند');
+  fake.control.failMediaAddAt = Infinity;
+  fake.control.mediaAddCalls = 0;
+}
+
+async function testImportChecksumAllCountsBeforeClear() {
+  resetState();
+  const originalMedia = { ...makeMedia(1), id: 1, title: 'Keep me' };
+  const collection = { id: 1, name: 'Keep list', createdDate: new Date().toISOString() };
+  const actor = makeActor(1, 101);
+  run(`mediaLibrary = [${JSON.stringify(originalMedia)}]; collectionsLibrary = [${JSON.stringify(collection)}]; actorsLibrary = [${JSON.stringify(actor)}];`);
+  fake.tables.media = [{ ...originalMedia }];
+  fake.tables.collections = [{ ...collection }];
+  fake.tables.actors = [{ ...actor }];
+
+  const badCollections = {
+    checksum: { mediaCount: 1, collectionsCount: 2, actorsCount: 1 },
+    media: [makeMedia(2)], collections: [collection], actors: [actor]
+  };
+  const okCollections = await sandbox.executeImport(badCollections, true);
+  if (okCollections !== false) throw new Error('checksum.collectionsCount نامطابق باید import را رد کند');
+  if (fake.tables.media.length !== 1 || fake.tables.media[0].title !== 'Keep me') throw new Error('خطای checksum نباید media را clear کند');
+  if (fake.tables.collections.length !== 1 || fake.tables.actors.length !== 1) throw new Error('خطای checksum نباید collections/actors را clear کند');
+  if (run('mediaLibrary.length') !== 1 || run('collectionsLibrary.length') !== 1 || run('actorsLibrary.length') !== 1) throw new Error('خطای checksum نباید RAM را تغییر دهد');
+
+  const badActors = {
+    checksum: { mediaCount: 1, collectionsCount: 1, actorsCount: 2 },
+    media: [makeMedia(2)], collections: [collection], actors: [actor]
+  };
+  const okActors = await sandbox.executeImport(badActors, true);
+  if (okActors !== false) throw new Error('checksum.actorsCount نامطابق باید import را رد کند');
+  if (fake.tables.media[0].title !== 'Keep me' || fake.tables.actors.length !== 1) throw new Error('خطای actorsCount نباید چیزی را clear کند');
+}
+
+async function testLegacyBackupNormalized() {
+  resetState();
+  const legacyMedia = {
+    title: 'Legacy Show', type: 'series', status: 'watched', year: '2011–2019', runtime: '95',
+    myRating: '8', imdbRating: '7.5', watchedTo: 2, isTrashed: true,
+    deletedAt: '2020-01-01T00:00:00.000Z'
+  };
+  const legacyActor = { name: 'Legacy Actor', tmdbId: '42' };
+  const ok = await sandbox.executeImport({ media: [legacyMedia], collections: [], actors: [legacyActor] }, true);
+  if (ok !== true) throw new Error(`بک‌آپ قدیمی باید قابل ورود باشد — result=${ok}`);
+
+  const saved = JSON.parse(run('JSON.stringify(mediaLibrary[0])'));
+  if (!Array.isArray(saved.genres) || saved.genres.length !== 0) throw new Error('genres غایب باید [] شود');
+  if (!Array.isArray(saved.collectionIds) || saved.collectionIds.length !== 0) throw new Error('collectionIds غایب باید [] شود');
+  if (saved.year !== 2011 || saved.runtime !== 95 || saved.myRating !== 8 || saved.imdbRating !== 7.5) throw new Error(`نرمال‌سازی اعداد انجام نشد — ${JSON.stringify(saved)}`);
+  if (saved.watchedTo !== '2') throw new Error('watchedTo عددی باید رشته شود');
+  if (typeof saved.deletedAt !== 'number') throw new Error('deletedAt ISO باید timestamp عددی شود');
+  const savedActor = JSON.parse(run('JSON.stringify(actorsLibrary[0])'));
+  if (!Array.isArray(savedActor.filmography) || savedActor.filmography.length !== 0) throw new Error('filmography غایب باید [] شود');
+  if (savedActor.tmdbId !== 42 || savedActor.gender !== 'unknown') throw new Error('بازیگر قدیمی باید نرمال شود');
+
+  resetState();
+  const badFilmography = await sandbox.executeImport({
+    media: [], collections: [], actors: [{ name: 'Bad Actor', tmdbId: 77, filmography: 'not-an-array' }]
+  }, true);
+  if (badFilmography !== false) throw new Error('filmography غیرآرایه باید رد شود');
+}
+
+async function testCollectionDeleteTransactionalAndRamSafe() {
+  resetState();
+  const collection = { id: 5, name: 'My List', createdDate: new Date().toISOString() };
+  const item = { ...makeMedia(1), id: 11, collectionIds: [5, 6] };
+  run(`collectionsLibrary = [${JSON.stringify(collection)}]; mediaLibrary = [${JSON.stringify(item)}];`);
+  fake.tables.collections = [{ ...collection }];
+  fake.tables.media = [{ ...item }];
+
+  fake.control.failMediaBulkPut = true;
+  const failed = await sandbox.deleteCollectionWithMediaRefs(5, 'delete failed');
+  if (failed.ok !== false) throw new Error('خطای bulkPut باید حذف کالکشن را ناموفق برگرداند');
+  if (fake.tables.collections.length !== 1 || run('collectionsLibrary.length') !== 1) throw new Error('خطای تراکنش نباید کالکشن را حذف کند');
+  if (JSON.stringify(fake.tables.media[0].collectionIds) !== '[5,6]') throw new Error('خطای تراکنش نباید media را تغییر دهد');
+  if (JSON.stringify(JSON.parse(run('JSON.stringify(mediaLibrary[0])')).collectionIds) !== '[5,6]') throw new Error('خطای تراکنش نباید RAM را تغییر دهد');
+
+  fake.control.failMediaBulkPut = false;
+  const ok = await sandbox.deleteCollectionWithMediaRefs(5, 'delete failed');
+  if (ok.ok !== true) throw new Error('حذف کالکشن در حالت موفق باید ok باشد');
+  if (fake.tables.collections.length !== 0 || run('collectionsLibrary.length') !== 0) throw new Error('کالکشن باید از DB و RAM حذف شود');
+  if (JSON.stringify(fake.tables.media[0].collectionIds) !== '[6]' || JSON.stringify(JSON.parse(run('JSON.stringify(mediaLibrary[0])')).collectionIds) !== '[6]') throw new Error('ارجاع کالکشن باید در DB و RAM حذف شود');
+  if (JSON.stringify(ok.updatedMedia[0].collectionIds) !== '[6]') throw new Error('خروجی helper باید رکوردهای به‌روز را برگرداند');
+}
+
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
+  ['نوشتن: خطای DB در saveData باید false برگرداند و RAM/DB را دست‌نخورده بگذارد', testSaveDataFailureKeepsRam],
+  ['ایمپورت: هر سه شمارندهٔ checksum باید پیش از هر clear بررسی شوند', testImportChecksumAllCountsBeforeClear],
+  ['ایمپورت: بک‌آپ قدیمی نرمال شود و فیلدهای نامعتبر رد شوند', testLegacyBackupNormalized],
+  ['کالکشن: حذف کالکشن و به‌روزرسانی آثار باید تراکنشی و امن برای RAM باشد', testCollectionDeleteTransactionalAndRamSafe],
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
   ['ایمپورت: خطای تراکنش نباید RAM را نیمه‌آپدیت بگذارد (باگ ۱۳)', testTransactionFailureKeepsRamUnchanged],
   ['ایمپورت جایگزینی: خطای اعتبارسنجی نباید هیچ داده‌ای را حذف کند (v4.18.11)', testReplaceValidationFailureKeepsEverything],

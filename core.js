@@ -307,19 +307,26 @@ async function logUpdate(mediaId, title, type, method, status, fieldsUpdated = [
         status, fieldsUpdated: fieldsUpdated.filter(Boolean).join('، '),
         timestamp: new Date().toISOString()
     };
+        let id;
         try {
-            const id = await db.updateLogs.add(logEntry);
-            logEntry.id = id;
-            updateLogsCache.unshift(logEntry);
-            
-            // 🟢 اصلاح شد: پاکسازی همزمان از رم و دیتابیس برای جلوگیری از Storage Bloat
-            if (updateLogsCache.length > 500) {
-                const removedLog = updateLogsCache.pop();
-                if (removedLog && removedLog.id) {
-                    await db.updateLogs.delete(removedLog.id);
-                }
+            id = await db.updateLogs.add(logEntry);
+        } catch(e) {
+            _reportWriteFailure(e, 'logUpdate', '');
+            console.warn('Log cache write failed:', e);
+            return false;
+        }
+        logEntry.id = id;
+        updateLogsCache.unshift(logEntry);
+
+        // 🟢 پاکسازی همزمان از رم و دیتابیس برای جلوگیری از Storage Bloat
+        if (updateLogsCache.length > 500) {
+            const removedLog = updateLogsCache.pop();
+            if (removedLog && removedLog.id) {
+                try { await db.updateLogs.delete(removedLog.id); }
+                catch(e) { console.warn('Old update log delete failed:', e); }
             }
-        } catch(e) { if (window.EB) window.EB.capture(e, 'logUpdate'); console.warn('Log cache write failed:', e); }
+        }
+        return true;
 }
 
 // بارگذاری اولیه لاگ‌ها از دیتابیس به RAM
@@ -609,6 +616,75 @@ function debounce(fn, delay = 300) {
     };
 }
 
+// === کمکی‌های نوشتن ایمن: کپی قبل از نوشتن، جایگزینی RAM فقط بعد از موفقیت DB ===
+function _cloneMediaRecord(item) {
+    const copy = { ...(item || {}) };
+    copy.genres = Array.isArray(copy.genres) ? copy.genres.slice() : [];
+    copy.collectionIds = Array.isArray(copy.collectionIds) ? copy.collectionIds.slice() : [];
+    return copy;
+}
+
+function _cloneCollectionRecord(col) {
+    return { ...(col || {}) };
+}
+
+function _cloneActorRecord(actor) {
+    const copy = { ...(actor || {}) };
+    copy.filmography = Array.isArray(copy.filmography)
+        ? copy.filmography.map(film => (film && typeof film === 'object' && !Array.isArray(film)) ? { ...film } : film)
+        : [];
+    return copy;
+}
+
+function _replaceMediaInRam(updated) {
+    const index = mediaLibrary.findIndex(m => m.id === updated.id);
+    if (index === -1) return false;
+    mediaLibrary[index] = updated;
+    return true;
+}
+
+function _replaceActorInRam(updated) {
+    const index = actorsLibrary.findIndex(a => a.id === updated.id);
+    if (index === -1) return false;
+    actorsLibrary[index] = updated;
+    return true;
+}
+
+function _replaceCollectionInRam(updated) {
+    const index = collectionsLibrary.findIndex(c => c.id === updated.id);
+    if (index === -1) return false;
+    collectionsLibrary[index] = updated;
+    return true;
+}
+
+function _reportWriteFailure(error, context, message = '') {
+    console.error(`[${context}]`, error);
+    if (window.EB) window.EB.capture(error, context);
+    if (message) showToast(message, { type: 'error' });
+}
+
+async function _persistMediaPut(updated, context, errorMessage = '') {
+    try {
+        await db.media.put(updated);
+        _replaceMediaInRam(updated);
+        return true;
+    } catch (e) {
+        _reportWriteFailure(e, context, errorMessage);
+        return false;
+    }
+}
+
+async function _persistActorPut(updated, context, errorMessage = '') {
+    try {
+        await db.actors.put(updated);
+        _replaceActorInRam(updated);
+        return true;
+    } catch (e) {
+        _reportWriteFailure(e, context, errorMessage);
+        return false;
+    }
+}
+
 // ===== 12. شروع برنامه و رویدادهای سراسری (Init & global events) =====
 // === شروع برنامه ===
 document.addEventListener('DOMContentLoaded', async () => {
@@ -856,7 +932,7 @@ function loadSettings() {
     _setVal('settingLogReportDays', appSettings.logReportDays ?? 7);
 }
 
-window.saveDisplaySettings = () => {
+window.saveDisplaySettings = async () => {
     const size = parseInt(document.getElementById('settingBatchSize').value);
     const limit = parseInt(document.getElementById('settingTopListLimit').value);
     const threshold = parseFloat(document.getElementById('settingWatchlistThreshold').value);
@@ -867,7 +943,7 @@ window.saveDisplaySettings = () => {
             'برخی مقادیر عددی به‌درستی وارد نشده‌اند.\nلطفاً همه فیلدها را بررسی کنید.',
             { type: 'warning' }
         );
-        return;
+        return false;
     }
 
     if (size < 10 || size > 100 || limit < 3 || limit > 20) {
@@ -876,30 +952,58 @@ window.saveDisplaySettings = () => {
             'Batch Size باید بین ۱۰ تا ۱۰۰ و محدودیت لیست بین ۳ تا ۲۰ باشد.',
             { type: 'warning' }
         );
-        return;
+        return false;
     }
 
-    appSettings.batchSize = size;
-    appSettings.topListLimit = limit;
-    appSettings.watchlistBestsThreshold = threshold;
-    appSettings.watchlistBestsIncludeNewSeasons = includeNS;
+    const next = _cloneSettings(appSettings);
+    next.batchSize = size;
+    next.topListLimit = limit;
+    next.watchlistBestsThreshold = threshold;
+    next.watchlistBestsIncludeNewSeasons = includeNS;
 
-    saveSettingsToStorage();
+    const saved = await _saveSettingsCandidate(next, 'saveDisplaySettings', 'خطا در ذخیرهٔ تنظیمات نمایشی.');
+    if (!saved) return false;
     refreshCurrentTab();
 
     showToast(
         'تنظیمات نمایشی با موفقیت ذخیره شد.\nتغییرات بلافاصله اعمال شدند.',
         { type: 'success' }
     );
+    return true;
 };
 
-function saveSettingsToStorage() {
-    localStorage.setItem('mediaArchiveSettings', JSON.stringify(appSettings));
-    // 🔧 Fix#2: ذخیره تنظیمات غیر-API در Dexie (منتقل می‌شوند با بک‌آپ)
-    // API ها (apiKey, tmdbApiKey) از امنیت حذف می‌شوند — هرگز در دیتابیس ذخیره نمی‌شوند
-    const { apiKey, tmdbApiKey, ...safeSettings } = appSettings;
-    db.settings.put({ key: 'appSettings', value: safeSettings, savedAt: new Date().toISOString() })
-        .catch(e => console.warn('[Settings] Dexie save failed:', e));
+async function _saveSettingsCandidate(candidate, context = 'saveSettingsToStorage', errorMessage = '') {
+    const previous = appSettings;
+    const previousRaw = localStorage.getItem('mediaArchiveSettings');
+    try {
+        localStorage.setItem('mediaArchiveSettings', JSON.stringify(candidate));
+        // 🔧 Fix#2: ذخیره تنظیمات غیر-API در Dexie (منتقل می‌شوند با بک‌آپ)
+        // API ها (apiKey, tmdbApiKey) از امنیت حذف می‌شوند — هرگز در دیتابیس ذخیره نمی‌شوند
+        const { apiKey, tmdbApiKey, ...safeSettings } = candidate;
+        await db.settings.put({ key: 'appSettings', value: safeSettings, savedAt: new Date().toISOString() });
+        appSettings = candidate;
+        return true;
+    } catch (e) {
+        appSettings = previous;
+        try {
+            if (previousRaw === null) localStorage.removeItem('mediaArchiveSettings');
+            else localStorage.setItem('mediaArchiveSettings', previousRaw);
+        } catch (_) {}
+        _reportWriteFailure(e, context, errorMessage || 'خطا در ذخیرهٔ تنظیمات.');
+        return false;
+    }
+}
+
+async function saveSettingsToStorage() {
+    return await _saveSettingsCandidate(_cloneSettings(appSettings), 'saveSettingsToStorage', 'خطا در ذخیرهٔ تنظیمات.');
+}
+
+function _cloneSettings(settings) {
+    const copy = { ...(settings || DEFAULT_SETTINGS) };
+    if (Array.isArray(copy.watchQueue)) copy.watchQueue = copy.watchQueue.slice();
+    if (Array.isArray(copy.statsPanelOrder)) copy.statsPanelOrder = copy.statsPanelOrder.slice();
+    if (Array.isArray(copy.statsPanelsHidden)) copy.statsPanelsHidden = copy.statsPanelsHidden.slice();
+    return copy;
 }
 
 // ذخیره تنظیمات از Dexie (برای بازیابی بعد از ریست مرورگر)
@@ -913,7 +1017,7 @@ async function loadSettingsFromDB() {
         const localSettings = localRaw ? JSON.parse(localRaw) : {};
         // تنظیمات Dexie پایه، تنظیمات localStorage روی آن override می‌کند
         appSettings = { ...DEFAULT_SETTINGS, ...row.value, ...localSettings };
-        saveSettingsToStorage(); // sync مجدد برای یکپارچگی
+        await saveSettingsToStorage(); // sync مجدد برای یکپارچگی
         console.log('[Settings] Restored from Dexie DB.');
         return true;
     } catch(e) { if (window.EB) window.EB.capture(e, 'loadSettingsFromDB');
@@ -955,9 +1059,11 @@ function renderThemeSelector() {
         div.appendChild(dot);
         div.title = key;
         // 🔧 Fix#15: از addEventListener استفاده می‌شود به جای div.onclick (مانیفیست اصل ۱۹)
-        div.addEventListener('click', () => {
-            appSettings.theme = key;
-            saveSettingsToStorage();
+        div.addEventListener('click', async () => {
+            const next = _cloneSettings(appSettings);
+            next.theme = key;
+            const saved = await _saveSettingsCandidate(next, 'applyTheme', 'خطا در ذخیرهٔ تم.');
+            if (!saved) return;
             applyTheme(key);
         });
         container.appendChild(div);
@@ -965,36 +1071,44 @@ function renderThemeSelector() {
     applyTheme(appSettings.theme);
 }
 
-window.saveAppearanceSettings = () => {
+window.saveAppearanceSettings = async () => {
     const showPosters = document.getElementById('settingShowPosters').checked;
     const compactMode = document.getElementById('settingCompactMode').checked;
     
-    appSettings.showPosters = showPosters;
-    appSettings.compactMode = compactMode;
+    const next = _cloneSettings(appSettings);
+    next.showPosters = showPosters;
+    next.compactMode = compactMode;
+
+    const saved = await _saveSettingsCandidate(next, 'saveAppearanceSettings', 'خطا در ذخیرهٔ تنظیمات ظاهری.');
+    if (!saved) return false;
 
     _applyAppearanceClasses(); // 🆕 v4.16.2: یک منبع حقیقت برای کلاس‌های ظاهری (هم بارگذاری، هم ذخیره)
-
-    saveSettingsToStorage();
+    return true;
 };
 
-window.saveBehaviorSettings = () => {
+window.saveBehaviorSettings = async () => {
     // 🔧 v4.17.4 (نکتهٔ ۲ ممیزی): قبلاً saveDisplaySettings را صدا می‌زد — اعتبارسنجی فیلدهای نمایشی
     // و toast «تنظیمات نمایشی ذخیره شد» می‌آمد (و اگر فیلد نمایشی نامعتبر بود، این ذخیره هم بی‌صدا رد می‌شد).
-    appSettings.defaultTab = document.getElementById('settingDefaultTab').value;
-    saveSettingsToStorage();
+    const next = _cloneSettings(appSettings);
+    next.defaultTab = document.getElementById('settingDefaultTab').value;
+    const saved = await _saveSettingsCandidate(next, 'saveBehaviorSettings', 'خطا در ذخیرهٔ تنظیمات رفتاری.');
+    if (!saved) return false;
     showToast('تنظیمات رفتاری ذخیره شد.', { type: 'success' });
+    return true;
 };
 
-window.saveApiKeys = () => {
+window.saveApiKeys = async () => {
     const omdbKey = document.getElementById('settingApiKey').value.trim();
     const tmdbKey = document.getElementById('settingTmdbApiKey').value.trim();
     const hybridMode = document.getElementById('settingHybridMode').checked;
 
-    appSettings.apiKey = omdbKey;
-    appSettings.tmdbApiKey = tmdbKey;
-    appSettings.hybridMode = hybridMode;
+    const next = _cloneSettings(appSettings);
+    next.apiKey = omdbKey;
+    next.tmdbApiKey = tmdbKey;
+    next.hybridMode = hybridMode;
 
-    saveSettingsToStorage();
+    const saved = await _saveSettingsCandidate(next, 'saveApiKeys', 'خطا در ذخیرهٔ کلیدهای API.');
+    if (!saved) return false;
 
     let message = 'کلیدهای API با موفقیت ذخیره شدند.';
     let type = 'success';
@@ -1005,18 +1119,22 @@ window.saveApiKeys = () => {
     }
 
     showToast(message, { type });
+    return true;
 };
 
-window.saveDataSource = () => {
+window.saveDataSource = async () => {
     const source = document.getElementById('settingDataSource').value;
-    appSettings.dataSource = source;
-    saveSettingsToStorage();
+    const next = _cloneSettings(appSettings);
+    next.dataSource = source;
+    const saved = await _saveSettingsCandidate(next, 'saveDataSource', 'خطا در ذخیرهٔ منبع داده.');
+    if (!saved) return false;
 
     showToast(
         `منبع دریافت اطلاعات به «${source === 'omdb' ? 'OMDb' : 'TMDB'}» تغییر یافت.\n` +
         'از این پس دریافت اطلاعات جدید بر اساس این منبع انجام می‌شود.',
         { type: 'info' }
     );
+    return true;
 };
 
 window.testApiConnection = async () => {
@@ -1056,8 +1174,7 @@ window.testApiConnection = async () => {
     _showStatusReport({ title: 'تست اتصال به سرویس‌ها', rows, againFn: () => window.testApiConnection(), againLabel: 'تست دوباره' });
 };
 
-window.saveUpdateSettings = () => {
-    appSettings.autoUpdate = document.getElementById('settingAutoUpdate').checked;
+window.saveUpdateSettings = async () => {
     const limit = parseInt(document.getElementById('settingUpdateLimit').value);
 
     if (isNaN(limit)) {
@@ -1065,7 +1182,7 @@ window.saveUpdateSettings = () => {
             'مقدار محدودیت آپدیت عددی نیست.\nلطفاً یک عدد معتبر وارد کنید.',
             { type: 'warning' }
         );
-        return;
+        return false;
     }
 
     // 🔧 بازه مجاز را به ۵ تا ۲۰۰ افزایش دادیم — قبلاً ۵۰ سقف بود که واقعی نبود
@@ -1075,16 +1192,20 @@ window.saveUpdateSettings = () => {
             'عدد باید بین ۵ تا ۲۰۰ باشد.',
             { type: 'warning' }
         );
-        return;
+        return false;
     }
 
-    appSettings.updateLimit = limit;
-    saveSettingsToStorage();
+    const next = _cloneSettings(appSettings);
+    next.autoUpdate = document.getElementById('settingAutoUpdate').checked;
+    next.updateLimit = limit;
+    const saved = await _saveSettingsCandidate(next, 'saveUpdateSettings', 'خطا در ذخیرهٔ تنظیمات بروزرسانی.');
+    if (!saved) return false;
 
     showToast(
         'تنظیمات به‌روزرسانی پس‌زمینه ذخیره شد.\nدر صورت فعال بودن، تغییرات از این پس اعمال می‌شوند.',
         { type: 'success' }
     );
+    return true;
 };
 
 // ابزار تشخیصی: نمایش وضعیت کنونی سقف روزانه در کنسول
@@ -1143,75 +1264,96 @@ async function loadActorsData() {
     });
 }
 
-async function saveData(newItem = null, isEdit = false, skipRefresh = false) {
-    hasUnsavedChanges = true;
+async function deleteCollectionWithMediaRefs(collectionId, errorMessage = '') {
+    if (collectionId === undefined || collectionId === null) return { ok: false };
+    const updatedMedia = mediaLibrary
+        .filter(i => Array.isArray(i.collectionIds) && i.collectionIds.includes(collectionId))
+        .map(item => {
+            const copy = _cloneMediaRecord(item);
+            copy.collectionIds = copy.collectionIds.filter(id => id !== collectionId);
+            return copy;
+        });
     try {
-        if (newItem) {
-            newItem.lastUpdated = new Date().toISOString();
-            
-            if (isEdit) {
-                await db.media.put(newItem);
-                const index = mediaLibrary.findIndex(m => m.id === newItem.id);
-                if (index !== -1) mediaLibrary[index] = newItem;
-            } else {
-                const newId = await db.media.add(newItem);
-                newItem.id = newId;
-                mediaLibrary.push(newItem);
-            }
+        await db.transaction('rw', db.collections, db.media, async () => {
+            await db.collections.delete(collectionId);
+            if (updatedMedia.length) await db.media.bulkPut(updatedMedia);
+        });
+    } catch (e) {
+        _reportWriteFailure(e, 'deleteCollectionWithMediaRefs', errorMessage);
+        return { ok: false, error: e };
+    }
+    collectionsLibrary = collectionsLibrary.filter(c => c.id !== collectionId);
+    updatedMedia.forEach(_replaceMediaInRam);
+    return { ok: true, updatedMedia };
+}
 
-            sortLibrary();
-			renderCountryFilterOptions();
-				
-            if (skipRefresh) return;
+async function saveData(newItem = null, isEdit = false, skipRefresh = false) {
+    if (!newItem) {
+        // 🔧 Fix#2: این شاخه نباید هرگز اجرا شود.
+        // saveData باید همیشه با newItem فراخوانی گردد.
+        // فراخوانی loadData() اینجا باعث full DB scan و فریز مرورگر می‌شد (مانیفیست اصل ۲۵).
+        console.error('[saveData] called without newItem — this is a bug. Aborting to prevent full DB reload.');
+        return false;
+    }
 
+    try {
+        // ✅ روی کپی کار می‌کنیم: اگر DB خطا بدهد، RAM دست‌نخورده می‌ماند.
+        const itemToSave = _cloneMediaRecord(newItem);
+        itemToSave.lastUpdated = new Date().toISOString();
+
+        if (isEdit) {
+            await db.media.put(itemToSave);
+            if (mediaLibrary.some(m => m.id === itemToSave.id)) _replaceMediaInRam(itemToSave);
+        } else {
+            const newId = await db.media.add(itemToSave);
+            itemToSave.id = newId;
+            mediaLibrary.push(itemToSave);
+            newItem.id = newId;
+        }
+
+        hasUnsavedChanges = true;
+        sortLibrary();
+        renderCountryFilterOptions();
+
+        if (!skipRefresh) {
             if (isEdit) {
-                const existingCard = document.getElementById(`media-card-${newItem.id}`);
+                const existingCard = document.getElementById(`media-card-${itemToSave.id}`);
                 const activeTab = document.querySelector('.tab-button.active')?.getAttribute('data-tab');
-                
+
                 if (existingCard) {
                     const wasWatchlist = existingCard.classList.contains('rewatch-item') || existingCard.classList.contains('unwatched-item');
-                    const isNowWatchlist = (newItem.status === 'watchlist');
+                    const isNowWatchlist = (itemToSave.status === 'watchlist');
 
                     if (wasWatchlist !== isNowWatchlist || activeTab === 'watchlist') {
                         refreshCurrentTab();
-                        return;
+                        return true;
                     }
-                    
+
                     let needsReorder = false;
                     if (currentSortMethod.includes('rating') || (currentSortMethod.includes('year') && currentSortMethod !== 'date_added')) {
-                         needsReorder = true;
+                        needsReorder = true;
                     }
 
                     if (needsReorder) {
                         refreshCurrentTab();
                     } else {
                         // 🔧 v4.16.6 (باگ ۶): در تب کالکشن، کارت بازسازی‌شده باید دکمهٔ «خارج کردن» را حفظ کند (isCollectionItem)
-                        const newCard = _safeRenderItemCard(newItem, wasWatchlist, activeTab === 'collections');
+                        const newCard = _safeRenderItemCard(itemToSave, wasWatchlist, activeTab === 'collections');
                         existingCard.replaceWith(newCard);
                     }
-                    return; 
+                    return true;
                 }
             }
-        } else {
-            // 🔧 Fix#2: این شاخه نباید هرگز اجرا شود.
-            // saveData باید همیشه با newItem فراخوانی گردد.
-            // فراخوانی loadData() اینجا باعث full DB scan و فریز مرورگر می‌شد (مانیفیست اصل ۲۵).
-            console.error('[saveData] called without newItem — this is a bug. Aborting to prevent full DB reload.');
-            return;
+            refreshCurrentTab();
         }
-        
-        sortLibrary();
-        refreshCurrentTab();
+        return true;
     } catch (e) {
-    console.error(e);
-    if (window.EB) window.EB.capture(e, 'saveData');
-    showToast(
-        'خطا در ذخیره‌سازی داده‌ها.\n' +
-        'ممکن است فضای مرورگر پر باشد یا عملیات به‌درستی انجام نشده باشد.\n' +
-        'لطفاً دوباره تلاش کنید.',
-        { type: 'error' }
-    );
-	}
+        _reportWriteFailure(e, 'saveData',
+            'خطا در ذخیره‌سازی داده‌ها.\n' +
+            'ممکن است فضای مرورگر پر باشد یا عملیات به‌درستی انجام نشده باشد.\n' +
+            'لطفاً دوباره تلاش کنید.');
+        return false;
+    }
 }
 
 function refreshCurrentTab() {
@@ -1240,7 +1382,7 @@ function refreshCurrentTab() {
 // ===============================
 window.deleteItem = async (id) => {
     const item = mediaLibrary.find(i => i.id === id);
-    if (!item) return;
+    if (!item) return false;
 
     const isConfirmed = await showCustomConfirm(
         `آیا مطمئن هستید که می‌خواهید «${item.title}» را حذف کنید؟\n\n` +
@@ -1249,24 +1391,27 @@ window.deleteItem = async (id) => {
     );
     
     if (isConfirmed) {
-        await moveItemToTrash(item);
+        return await moveItemToTrash(item);
     }
+    return false;
 };
 
 // ===============================
-// Move to Trash (Instant UI Update)
+// Move to Trash (Safe DB-first update)
 // ===============================
 async function moveItemToTrash(item) {
-    // فقط وضعیت آیتم موجود در RAM را عوض می‌کنیم
-    item.isTrashed = true;
-    item.deletedAt = Date.now();
+    if (!item) return false;
+    const updated = _cloneMediaRecord(item);
+    updated.isTrashed = true;
+    updated.deletedAt = Date.now();
 
-    await db.media.put(item);
-    
-    showToast(`«${item.title}» به سطل آشغال منتقل شد.`, { type: 'info' });
+    const ok = await _persistMediaPut(updated, 'moveItemToTrash',
+        'خطا در انتقال آیتم به سطل آشغال.\nلطفاً دوباره تلاش کنید.');
+    if (!ok) return false;
 
-    // بروزرسانی لیست‌های اصلی (فیلم از لیست غیب می‌شود)
+    showToast(`«${updated.title}» به سطل آشغال منتقل شد.`, { type: 'info' });
     refreshCurrentTab();
+    return true;
 }
 
 // ===== 15. جستجو: نرمال‌سازی و امتیازدهی (Search & ranking) =====
@@ -1786,7 +1931,9 @@ form.addEventListener('submit', async (e) => {
         collectionIds: [] 
     };
 
-    await saveData(newItem);
+    const saved = await saveData(newItem);
+    if (!saved) return;
+
     showToast(`«${title}» با موفقیت به آرشیو اضافه شد.\nوضعیت: ${status === 'watched' ? 'تماشا شده' : 'لیست تماشا'}`, { type: 'success' });
 
     form.reset();
@@ -2063,6 +2210,263 @@ window.exportData = async () => {
     dismissBackupAlert();
 };
 
+// === اعتبارسنجی و نرمال‌سازی بک‌آپ (D-01/D-09): پیش از هر clear ===
+function _isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function _backupInvalid(section, index, message) {
+    throw new Error(`فرمت فایل صحیح نیست: ${section}[${index}] — ${message}`);
+}
+
+function _normalizeBackupText(value, section, index, field, { required = false, trim = false } = {}) {
+    if (value === undefined || value === null) {
+        if (required) _backupInvalid(section, index, `فیلد «${field}» الزامی است`);
+        return '';
+    }
+    if (typeof value !== 'string' && typeof value !== 'number') {
+        _backupInvalid(section, index, `فیلد «${field}» باید متن باشد`);
+    }
+    const text = String(value);
+    if (required && !text.trim()) _backupInvalid(section, index, `فیلد «${field}» نباید خالی باشد`);
+    return trim ? text.trim() : text;
+}
+
+function _normalizeBackupId(value, section, index, field, { required = false } = {}) {
+    if (value === undefined || value === null || value === '') {
+        if (required) _backupInvalid(section, index, `شناسهٔ «${field}» الزامی است`);
+        return null;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    _backupInvalid(section, index, `شناسهٔ «${field}» نامعتبر است`);
+}
+
+function _normalizeBackupIdList(value, section, index, field) {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) _backupInvalid(section, index, `فیلد «${field}» باید آرایه باشد`);
+    const seen = new Set();
+    const result = [];
+    value.forEach(entry => {
+        if ((typeof entry === 'number' && !Number.isFinite(entry)) ||
+            (typeof entry === 'string' && !entry.trim()) ||
+            (typeof entry !== 'number' && typeof entry !== 'string')) {
+            _backupInvalid(section, index, `آیتم نامعتبر در «${field}»`);
+        }
+        const normalized = typeof entry === 'string' ? entry.trim() : entry;
+        const key = `${typeof normalized}:${normalized}`;
+        if (!seen.has(key)) { seen.add(key); result.push(normalized); }
+    });
+    return result;
+}
+
+function _normalizeBackupInteger(value, section, index, field, { fallback = 0, min = -Infinity } = {}) {
+    if (value === undefined || value === null || value === '') return fallback;
+    const n = typeof value === 'number' ? value : parseInt(value, 10);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < min) {
+        _backupInvalid(section, index, `فیلد «${field}» باید عدد صحیح باشد`);
+    }
+    return n;
+}
+
+function _normalizeBackupOptionalInteger(value, section, index, field) {
+    if (value === undefined || value === null || value === '') return null;
+    return _normalizeBackupInteger(value, section, index, field, { fallback: null });
+}
+
+function _normalizeBackupRating(value, section, index, field) {
+    if (value === undefined || value === null || value === '' || value === 'N/A') return null;
+    const n = typeof value === 'number' ? value : parseFloat(value);
+    if (!Number.isFinite(n)) _backupInvalid(section, index, `فیلد «${field}» باید عددی باشد`);
+    return (n < 0 || n > 10) ? null : n;
+}
+
+function _normalizeBackupBool(value, section, index, field, fallback = false) {
+    if (value === undefined || value === null) return fallback;
+    if (typeof value === 'boolean') return value;
+    if (value === 0 || value === 1) return value === 1;
+    _backupInvalid(section, index, `فیلد «${field}» باید بولی باشد`);
+}
+
+function _normalizeBackupDate(value, section, index, field) {
+    if (value === undefined || value === null || value === '') return undefined;
+    const d = new Date(value);
+    if (isNaN(d.getTime())) _backupInvalid(section, index, `تاریخ «${field}» نامعتبر است`);
+    return d.toISOString();
+}
+
+function _normalizeBackupDeletedAt(value, section, index) {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    const d = new Date(value);
+    if (isNaN(d.getTime())) _backupInvalid(section, index, 'فیلد «deletedAt» نامعتبر است');
+    return d.getTime();
+}
+
+function _normalizeBackupGenres(value, section, index) {
+    if (value === undefined || value === null || value === '') return [];
+    let list;
+    if (typeof value === 'string') list = value.split(',');
+    else if (Array.isArray(value)) list = value;
+    else _backupInvalid(section, index, 'فیلد «genres» باید آرایه باشد');
+    return list.map(genre => {
+        if (typeof genre !== 'string' && typeof genre !== 'number') {
+            _backupInvalid(section, index, 'ژانر نامعتبر در «genres»');
+        }
+        return String(genre).trim();
+    }).filter(Boolean);
+}
+
+function _normalizeBackupMedia(item, index) {
+    if (!_isPlainObject(item)) _backupInvalid('media', index, 'رکورد باید آبجکت باشد');
+    const out = { ...item };
+    out.title = _normalizeBackupText(item.title, 'media', index, 'title', { required: true, trim: true });
+    if (item.id !== undefined && item.id !== null) out.id = _normalizeBackupId(item.id, 'media', index, 'id');
+
+    const type = item.type === undefined || item.type === null || item.type === '' ? 'movie' : item.type;
+    if (type !== 'movie' && type !== 'series') _backupInvalid('media', index, 'فیلد «type» باید movie یا series باشد');
+    out.type = type;
+
+    const status = item.status === undefined || item.status === null || item.status === '' ? 'watched' : item.status;
+    if (status !== 'watched' && status !== 'watchlist') _backupInvalid('media', index, 'فیلد «status» باید watched یا watchlist باشد');
+    out.status = status;
+
+    out.year = _normalizeBackupInteger(item.year, 'media', index, 'year', { fallback: 0 });
+    out.runtime = _normalizeBackupInteger(item.runtime, 'media', index, 'runtime', { fallback: 0, min: 0 });
+    out.apiTotalSeasons = _normalizeBackupInteger(item.apiTotalSeasons, 'media', index, 'apiTotalSeasons', { fallback: 0, min: 0 });
+    out.totalEpisodes = _normalizeBackupInteger(item.totalEpisodes, 'media', index, 'totalEpisodes', { fallback: 0, min: 0 });
+    out.myRating = _normalizeBackupRating(item.myRating, 'media', index, 'myRating');
+    out.imdbRating = _normalizeBackupRating(item.imdbRating, 'media', index, 'imdbRating');
+    out.genres = _normalizeBackupGenres(item.genres, 'media', index);
+    out.collectionIds = _normalizeBackupIdList(item.collectionIds, 'media', index, 'collectionIds');
+    out.isTrashed = _normalizeBackupBool(item.isTrashed, 'media', index, 'isTrashed', false);
+    out.isNewSeasonQueue = _normalizeBackupBool(item.isNewSeasonQueue, 'media', index, 'isNewSeasonQueue', false);
+    out.reWatch = _normalizeBackupBool(item.reWatch, 'media', index, 'reWatch', false);
+    out.ignoreUpdates = _normalizeBackupBool(item.ignoreUpdates, 'media', index, 'ignoreUpdates', false);
+
+    ['notes', 'director', 'actors', 'country', 'imdbID', 'imdbLink', 'posterUrl'].forEach(field => {
+        out[field] = _normalizeBackupText(item[field], 'media', index, field);
+    });
+    if (item.watchedTo === undefined || item.watchedTo === null || item.watchedTo === '') out.watchedTo = null;
+    else out.watchedTo = String(_normalizeBackupText(item.watchedTo, 'media', index, 'watchedTo')).trim() || null;
+
+    const deletedAt = _normalizeBackupDeletedAt(item.deletedAt, 'media', index);
+    if (deletedAt !== undefined) out.deletedAt = deletedAt; else delete out.deletedAt;
+    ['dateAdded', 'lastUpdated', 'lastUpdateFailedAt'].forEach(field => {
+        const normalized = _normalizeBackupDate(item[field], 'media', index, field);
+        if (normalized !== undefined) out[field] = normalized; else delete out[field];
+    });
+    if (item.updateFailCount !== undefined && item.updateFailCount !== null) {
+        out.updateFailCount = _normalizeBackupInteger(item.updateFailCount, 'media', index, 'updateFailCount', { fallback: 0, min: 0 });
+    }
+    return out;
+}
+
+function _normalizeBackupCollection(col, index) {
+    if (!_isPlainObject(col)) _backupInvalid('collections', index, 'رکورد باید آبجکت باشد');
+    const out = { ...col };
+    out.name = _normalizeBackupText(col.name, 'collections', index, 'name', { required: true, trim: true });
+    if (col.id !== undefined && col.id !== null) out.id = _normalizeBackupId(col.id, 'collections', index, 'id');
+    const createdDate = _normalizeBackupDate(col.createdDate, 'collections', index, 'createdDate');
+    if (createdDate !== undefined) out.createdDate = createdDate; else delete out.createdDate;
+    return out;
+}
+
+function _normalizeBackupFilm(film, index) {
+    if (!_isPlainObject(film)) _backupInvalid('actors.filmography', index, 'آیتم باید آبجکت باشد');
+    const out = { ...film };
+    out.title = _normalizeBackupText(film.title, 'actors.filmography', index, 'title', { required: true, trim: true });
+    out.originalTitle = _normalizeBackupText(film.originalTitle, 'actors.filmography', index, 'originalTitle');
+    const mediaType = film.mediaType === undefined || film.mediaType === null || film.mediaType === '' ? 'movie' : film.mediaType;
+    if (mediaType !== 'movie' && mediaType !== 'tv') _backupInvalid('actors.filmography', index, 'فیلد «mediaType» باید movie یا tv باشد');
+    out.mediaType = mediaType;
+    const tmdbId = _normalizeBackupOptionalInteger(film.tmdbId, 'actors.filmography', index, 'tmdbId');
+    out.tmdbId = tmdbId;
+    out.year = _normalizeBackupOptionalInteger(film.year, 'actors.filmography', index, 'year');
+    out.character = _normalizeBackupText(film.character, 'actors.filmography', index, 'character');
+    const voteAverage = film.voteAverage === undefined || film.voteAverage === null || film.voteAverage === '' ? 0 : film.voteAverage;
+    out.voteAverage = _normalizeBackupRating(voteAverage, 'actors.filmography', index, 'voteAverage') ?? 0;
+    out.voteCount = _normalizeBackupInteger(film.voteCount, 'actors.filmography', index, 'voteCount', { fallback: 0, min: 0 });
+    out.posterPath = _normalizeBackupText(film.posterPath, 'actors.filmography', index, 'posterPath');
+    out.imdbId = _normalizeBackupText(film.imdbId, 'actors.filmography', index, 'imdbId') || null;
+    return out;
+}
+
+function _normalizeBackupActor(actor, index) {
+    if (!_isPlainObject(actor)) _backupInvalid('actors', index, 'رکورد باید آبجکت باشد');
+    const out = { ...actor };
+    out.name = _normalizeBackupText(actor.name, 'actors', index, 'name', { required: true, trim: true });
+    const tmdbId = _normalizeBackupId(actor.tmdbId, 'actors', index, 'tmdbId', { required: true });
+    const numericTmdbId = typeof tmdbId === 'number' ? tmdbId : Number(tmdbId);
+    if (!Number.isFinite(numericTmdbId)) _backupInvalid('actors', index, 'شناسهٔ «tmdbId» باید عددی باشد');
+    out.tmdbId = numericTmdbId;
+    if (actor.id !== undefined && actor.id !== null) out.id = _normalizeBackupId(actor.id, 'actors', index, 'id');
+
+    const rawGender = actor.gender;
+    if (rawGender === 1 || rawGender === '1') out.gender = 'female';
+    else if (rawGender === 2 || rawGender === '2') out.gender = 'male';
+    else if (rawGender === 'female' || rawGender === 'male' || rawGender === 'unknown') out.gender = rawGender;
+    else out.gender = 'unknown';
+
+    ['photoUrl', 'biography', 'birthday', 'placeOfBirth', 'imdbId'].forEach(field => {
+        out[field] = _normalizeBackupText(actor[field], 'actors', index, field);
+    });
+    if (actor.filmography === undefined || actor.filmography === null) out.filmography = [];
+    else if (!Array.isArray(actor.filmography)) _backupInvalid('actors', index, 'فیلد «filmography» باید آرایه باشد');
+    else out.filmography = actor.filmography.map((film, i) => _normalizeBackupFilm(film, i));
+
+    ['addedDate', 'lastRefreshed', 'lastRefreshFailedAt'].forEach(field => {
+        const normalized = _normalizeBackupDate(actor[field], 'actors', index, field);
+        if (normalized !== undefined) out[field] = normalized; else delete out[field];
+    });
+    if (actor.refreshFailCount !== undefined && actor.refreshFailCount !== null) {
+        out.refreshFailCount = _normalizeBackupInteger(actor.refreshFailCount, 'actors', index, 'refreshFailCount', { fallback: 0, min: 0 });
+    }
+    return out;
+}
+
+function _validateImportChecksum(checksum, media, collections, actors) {
+    if (checksum === undefined || checksum === null) return;
+    if (!_isPlainObject(checksum)) throw new Error('فرمت فایل صحیح نیست: بخش checksum باید آبجکت باشد');
+    const checks = [
+        ['mediaCount', media.length, 'media'],
+        ['collectionsCount', collections.length, 'collections'],
+        ['actorsCount', actors.length, 'actors']
+    ];
+    checks.forEach(([key, actual, label]) => {
+        if (checksum[key] === undefined) return; // بک‌آپ‌های قدیمی‌تر ممکن است همهٔ شمارنده‌ها را نداشته باشند
+        const expected = Number(checksum[key]);
+        if (!Number.isInteger(expected)) throw new Error(`فایل ناقص یا دستکاری‌شده است: شمارندهٔ «${key}» نامعتبر است`);
+        if (expected !== actual) {
+            throw new Error(`فایل ناقص یا دستکاری‌شده است. تعداد مورد انتظار در «${label}»: ${expected}، تعداد موجود: ${actual}`);
+        }
+    });
+}
+
+function _prepareImportPayload(data) {
+    if (!_isPlainObject(data)) throw new Error('فرمت فایل صحیح نیست');
+    if (data.media === undefined) throw new Error('فرمت فایل صحیح نیست: بخش «media» وجود ندارد');
+    const rawCollections = data.collections === undefined ? [] : data.collections;
+    const rawMedia = data.media;
+    const rawActors = data.actors === undefined ? [] : data.actors;
+    if (!Array.isArray(rawCollections)) throw new Error('فرمت فایل صحیح نیست: بخش «collections» باید آرایه باشد');
+    if (!Array.isArray(rawMedia)) throw new Error('فرمت فایل صحیح نیست: بخش «media» باید آرایه باشد');
+    if (!Array.isArray(rawActors)) throw new Error('فرمت فایل صحیح نیست: بخش «actors» باید آرایه باشد');
+
+    const collections = rawCollections.map((col, i) => _normalizeBackupCollection(col, i));
+    const media = rawMedia.map((item, i) => _normalizeBackupMedia(item, i));
+    const actors = rawActors.map((actor, i) => _normalizeBackupActor(actor, i));
+    _validateImportChecksum(data.checksum, media, collections, actors);
+
+    return {
+        ...data,
+        media,
+        collections,
+        actors,
+        watchQueue: _normalizeBackupIdList(data.watchQueue, 'backup', 0, 'watchQueue')
+    };
+}
+
 window.importData = (input) => {
     const file = input.files[0];
     if (!file) return;
@@ -2074,21 +2478,13 @@ window.importData = (input) => {
     reader.onload = async (e) => {
         try {
             const data = JSON.parse(e.target.result);
-            if (!data.media || !Array.isArray(data.media)) throw new Error("فرمت فایل صحیح نیست");
-
-            // === بررسی Checksum برای اطمینان از یکپارچگی فایل ===
-            if (data.checksum) {
-                const expectedMedia = data.checksum.mediaCount;
-                const actualMedia = data.media.length;
-                if (expectedMedia !== undefined && actualMedia !== expectedMedia) {
-                    throw new Error(`فایل ناقص یا دستکاری‌شده است. تعداد مورد انتظار: ${expectedMedia}، تعداد موجود: ${actualMedia}`);
-                }
-            }
+            // ✅ اعتبارسنجی کامل (هر سه checksum و همهٔ رکوردها) پیش از نمایش منوی جایگزینی/ادغام
+            const payload = _prepareImportPayload(data);
 
             // نمایش منوی انتخاب به جای confirm پیش‌فرض
             showImportChoiceOverlay(
-                async () => { await executeImport(data, true); }, // حالت جایگزینی
-                async () => { await executeImport(data, false); } // حالت ادغام
+                async () => { await executeImport(payload, true); }, // حالت جایگزینی
+                async () => { await executeImport(payload, false); } // حالت ادغام
             );
             
         } catch (err) { 
@@ -2100,21 +2496,18 @@ window.importData = (input) => {
 };
 
 async function executeImport(data, shouldReplace) {
+    // ✅ اعتبارسنجی/نرمال‌سازی کامل پیش از باز کردن overlay و پیش از هر clear
+    let payload;
+    try {
+        payload = _prepareImportPayload(data);
+    } catch (err) {
+        if (window.EB) window.EB.capture(err, 'executeImport:validate');
+        showToast('خطا در عملیات: ' + err.message, { type: 'error' });
+        return false;
+    }
+
     openOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
     try {
-        // ✅ اعتبارسنجی کل فایل قبل از هر تغییر در DB یا RAM
-        if (!data || typeof data !== 'object' || Array.isArray(data)) {
-            throw new Error('فرمت فایل صحیح نیست');
-        }
-        for (const key of ['collections', 'media', 'actors']) {
-            if (data[key] === undefined) continue;
-            if (!Array.isArray(data[key])) {
-                throw new Error(`فرمت فایل صحیح نیست: بخش «${key}» باید آرایه باشد`);
-            }
-            if (data[key].some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
-                throw new Error(`فرمت فایل صحیح نیست: آیتم نامعتبر در بخش «${key}»`);
-            }
-        }
 
         // 🔧 v4.17.0 (باگ ۱۲+۱۳): تشخیص تکراری با Map در O(1) (به‌جای some + normalizeString در هر مقایسه)
         // و جمع‌کردن آیتم‌های تازه در آرایه‌های موقت — RAM فقط بعد از موفقیت تراکنش (اتمیک؛ بند ۲۶ منشور)
@@ -2148,8 +2541,8 @@ async function executeImport(data, shouldReplace) {
 
             // --- ۱. بازگردانی کالکشن‌ها (قبل از فیلم‌ها) ---
             // نگاشت IDهای قدیمی به جدید برای جلوگیری از یتیم شدن فیلم‌ها
-            if (data.collections && Array.isArray(data.collections)) {
-                for (const col of data.collections) {
+            if (payload.collections && Array.isArray(payload.collections)) {
+                for (const col of payload.collections) {
                     // بررسی تکراری بودن بر اساس نام (Map — O(1))
                     const existingId = colByName.get(col.name);
 
@@ -2170,8 +2563,8 @@ async function executeImport(data, shouldReplace) {
             }
 
             // --- ۲. بازگردانی فیلم‌ها ---
-            if (data.media && Array.isArray(data.media)) {
-                for (const item of data.media) {
+            if (payload.media && Array.isArray(payload.media)) {
+                for (const item of payload.media) {
                     // کلید عنوان/سال: سال خالی/۰/null یکسان حساب می‌شود (یکدست‌تر از == قدیمی)
                     const titleYearKey = normalizeString(item.title) + '|' + String(item.year || '').trim();
                     // 🔧 v4.17.1 (باگ ۱۴): به‌جای فقط «هست/نیست»، شناسهٔ آیتم موجود هم برگردانده می‌شود
@@ -2202,8 +2595,8 @@ async function executeImport(data, shouldReplace) {
             }
 
             // --- ۳. بازگردانی بازیگران ---
-            if (data.actors && Array.isArray(data.actors)) {
-                for (const actor of data.actors) {
+            if (payload.actors && Array.isArray(payload.actors)) {
+                for (const actor of payload.actors) {
                     if (!seenActorTmdbIds.has(actor.tmdbId)) {
                         const actorToAdd = { ...actor };
                         delete actorToAdd.id;
@@ -2235,8 +2628,8 @@ async function executeImport(data, shouldReplace) {
         // بک‌آپ به آیتمی اشاره می‌کردند و در نگاشت پیدا شدند می‌مانند؛ تکراری حذف می‌شود.
         const importedQueue = [];
         const seenQueueIds = new Set();
-        if (Array.isArray(data.watchQueue)) {
-            data.watchQueue.forEach(oldId => {
+        if (Array.isArray(payload.watchQueue)) {
+            payload.watchQueue.forEach(oldId => {
                 const newId = mediaIdMap[oldId];
                 if (newId !== undefined && !seenQueueIds.has(newId)) {
                     seenQueueIds.add(newId);
@@ -2244,17 +2637,19 @@ async function executeImport(data, shouldReplace) {
                 }
             });
         }
+        let queueSaved = true;
         if (shouldReplace) {
-            appSettings.watchQueue = importedQueue;
-            saveSettingsToStorage();
+            const next = _cloneSettings(appSettings);
+            next.watchQueue = importedQueue;
+            queueSaved = await _saveSettingsCandidate(next, 'executeImport:watchQueue', 'خطا در ذخیرهٔ صف تماشای بازگردانی‌شده.');
         } else if (importedQueue.length) {
             const currentQueue = Array.isArray(appSettings.watchQueue) ? appSettings.watchQueue.slice() : [];
             importedQueue.forEach(id => { if (!currentQueue.includes(id)) currentQueue.push(id); });
-            appSettings.watchQueue = currentQueue;
-            saveSettingsToStorage();
+            const next = _cloneSettings(appSettings);
+            next.watchQueue = currentQueue;
+            queueSaved = await _saveSettingsCandidate(next, 'executeImport:watchQueue', 'خطا در ذخیرهٔ صف تماشای بازگردانی‌شده.');
         }
 
-        showToast('اطلاعات (شامل فیلم‌ها، لیست‌ها و ستاره‌ها) با موفقیت بازگردانی شد.', { type: 'success' });
         // 🔧 Fix v1.9.3: loadData و loadActorsData فقط در حالت Replace ضروری است.
         // در Merge، RAM بعد از موفقیت تراکنش پر شده — full DB scan اضافی است.
         // loadCollectionsData در هر دو حالت لازم است تا sidebar کالکشن‌ها آپدیت شود.
@@ -2270,9 +2665,12 @@ async function executeImport(data, shouldReplace) {
         // refreshCurrentTab() در ادامه اگر تب فعال actors باشد، خودش آن را رندر می‌کند.
         // وجود هر دو باعث double-render سنگین در آرشیوهای با بازیگران زیاد می‌شد.
         refreshCurrentTab();
+        if (queueSaved) showToast('اطلاعات (شامل فیلم‌ها، لیست‌ها و ستاره‌ها) با موفقیت بازگردانی شد.', { type: 'success' });
+        return queueSaved;
         } catch (err) {
             if (window.EB) window.EB.capture(err, 'executeImport');
             showToast('خطا در عملیات: ' + err.message, { type: 'error' });
+            return false;
         } finally {
             closeOverlay('loadingOverlay'); // 🔧 v4.18.0: از موتور overlay (قبلاً style.display مستقیم)
         }
@@ -2509,7 +2907,8 @@ async function runBackgroundUpdate() {
 
         let netStreak = 0, abortReason = ''; // 🆕 v4.9.0: شکست‌های پشت‌سرهمِ شبکه/سرویس
 
-        for (const item of candidates) {
+        for (const candidate of candidates) {
+            const item = _cloneMediaRecord(candidate);
 
             // ── بررسی مجدد سقف در هر iteration ──
             dailyCount = parseInt(localStorage.getItem('dailyUpdateCount') || '0');
@@ -2595,15 +2994,14 @@ async function runBackgroundUpdate() {
                         console.warn(`[BGUpdate] Could not resolve tmdbId for "${item.title}" — will retry after 7-day cooldown.`);
                         try {
                             // اعمال اتمیک روی RAM فقط بعد از موفقیت db.media.put (بند ۲۶ منشور)
-                            const failureUpdates = {
-                                lastUpdateFailedAt: new Date().toISOString(),
-                                updateFailCount: (item.updateFailCount || 0) + 1
-                            };
-                            await db.media.put({ ...item, ...failureUpdates });
-                            Object.assign(item, failureUpdates);
+                            const failureItem = _cloneMediaRecord(candidate);
+                            failureItem.lastUpdateFailedAt = new Date().toISOString();
+                            failureItem.updateFailCount = (candidate.updateFailCount || 0) + 1;
+                            await db.media.put(failureItem);
+                            _replaceMediaInRam(failureItem);
                         } catch(_) {}
                         // 🔧 v4.16.4 (باگ ۱۶): در لاگ بروزرسانی 'failed' ثبت می‌شود ولی در پنل خطا (EB.capture) نه
-                        try { await logUpdate(item.id, item.title, item.type, 'auto', 'failed', ['شناسه پیدا نشد']); } catch(_) {}
+                        try { await logUpdate(candidate.id, candidate.title, candidate.type, 'auto', 'failed', ['شناسه پیدا نشد']); } catch(_) {}
                         netStreak = 0; // پاسخ آمد ← اتصال سالم است
                         await new Promise(r => setTimeout(r, 1000));
                         continue;
@@ -2615,38 +3013,38 @@ async function runBackgroundUpdate() {
                     continue;
                 }
 
-                // ✅ موفقیت
+                // ✅ موفقیت: ابتدا DB، سپس جایگزینی RAM
                 delete item.lastUpdateFailedAt; delete item.updateFailCount; netStreak = 0;
                 item.lastUpdated = new Date().toISOString();
                 await db.media.put(item);
+                _replaceMediaInRam(item);
                 await logUpdate(item.id, item.title, item.type, 'auto', 'success',
                     updatedFields.length ? updatedFields : ['بروزرسانی کلی']);
 
             } catch (e) {
                 const kind = _classifyUpdateError(e);
-                if (window.EB) window.EB.capture(e, `runBackgroundUpdate:${item.title}`);
+                if (window.EB) window.EB.capture(e, `runBackgroundUpdate:${candidate.title}`);
                 if (kind === 'network' || kind === 'service') {
                     // 🔧 v4.9.0: مشکل از آیتم نیست ← سهمیه‌ی این تلاش برمی‌گردد، آیتم دست‌نخورده می‌ماند (به‌روز‌شده فرض نمی‌شود،
                     // جایش در صف حفظ می‌شود و دفعه‌ی بعد اول از همین‌ها شروع می‌شود) و ردیف قرمزِ تکراری ثبت نمی‌شود.
-                    console.warn(`⏸️ Update paused at "${item.title}" (${kind}):`, e);
+                    console.warn(`⏸️ Update paused at "${candidate.title}" (${kind}):`, e);
                     dailyCount = Math.max(0, dailyCount - 1);
                     localStorage.setItem('dailyUpdateCount', String(dailyCount));
                     netStreak++;
                     if (netStreak >= 2) { abortReason = _updateFailReason(kind, e); break; }
                 } else {
                     netStreak = 0;
-                    console.error(`❌ Update failed for "${item.title}"`, e);
+                    console.error(`❌ Update failed for "${candidate.title}"`, e);
                     // آیتمی که خودش قابل‌بروزرسانی نیست: ۷ روز استراحت تا راه بقیه را نبندد (lastUpdated دست‌نخورده)
                     try {
                         // اعمال اتمیک روی RAM فقط بعد از موفقیت db.media.put (بند ۲۶ منشور)
-                        const failureUpdates = {
-                            lastUpdateFailedAt: new Date().toISOString(),
-                            updateFailCount: (item.updateFailCount || 0) + 1
-                        };
-                        await db.media.put({ ...item, ...failureUpdates });
-                        Object.assign(item, failureUpdates);
+                        const failureItem = _cloneMediaRecord(candidate);
+                        failureItem.lastUpdateFailedAt = new Date().toISOString();
+                        failureItem.updateFailCount = (candidate.updateFailCount || 0) + 1;
+                        await db.media.put(failureItem);
+                        _replaceMediaInRam(failureItem);
                     } catch(_) {}
-                    try { await logUpdate(item.id, item.title, item.type, 'auto', 'failed', [_updateFailReason(kind, e)]); } catch(_) {}
+                    try { await logUpdate(candidate.id, candidate.title, candidate.type, 'auto', 'failed', [_updateFailReason(kind, e)]); } catch(_) {}
                 }
             }
 
@@ -2742,11 +3140,13 @@ try {
         imdbId:        details.imdbId,
         lastRefreshed: new Date().toISOString()
     };
-    Object.assign(target, updates);
-    delete target.lastRefreshFailedAt; delete target.refreshFailCount;
-    await db.actors.put(target);
-    await logUpdate(target.id, target.name, 'actor', 'auto', 'success', ['فیلموگرافی و پروفایل']);
-    showToast(`✅ بازیگر «${target.name}» به‌صورت خودکار بروزرسانی شد.`, { type: 'success' });
+    const updated = _cloneActorRecord(target);
+    Object.assign(updated, updates);
+    delete updated.lastRefreshFailedAt; delete updated.refreshFailCount;
+    await db.actors.put(updated);
+    _replaceActorInRam(updated);
+    await logUpdate(updated.id, updated.name, 'actor', 'auto', 'success', ['فیلموگرافی و پروفایل']);
+    showToast(`✅ بازیگر «${updated.name}» به‌صورت خودکار بروزرسانی شد.`, { type: 'success' });
 } catch (e) {
     const kind = _classifyUpdateError(e);
     console.error('❌ Actor update failed:', e);
@@ -2757,7 +3157,13 @@ try {
         localStorage.removeItem('lastActorUpdateDate');
     } else {
         // بازیگری که خودش قابل‌بروزرسانی نیست ۷ روز استراحت می‌کند تا راه بقیه را نبندد (روزی فقط یک بازیگر!)
-        try { target.lastRefreshFailedAt = new Date().toISOString(); target.refreshFailCount = (target.refreshFailCount || 0) + 1; await db.actors.put(target); } catch(_) {}
+        try {
+            const failedActor = _cloneActorRecord(target);
+            failedActor.lastRefreshFailedAt = new Date().toISOString();
+            failedActor.refreshFailCount = (target.refreshFailCount || 0) + 1;
+            await db.actors.put(failedActor);
+            _replaceActorInRam(failedActor);
+        } catch(_) {}
     }
     try { await logUpdate(target.id, target.name, 'actor', 'auto', 'failed', [reason]); } catch(_) {}
 } finally {
@@ -3048,10 +3454,15 @@ async function cleanupTrash() {
         item.isTrashed && item.deletedAt && (now - item.deletedAt > keep)
     );
 
-    // 🟢 اصلاح شد: حذف گروهی (Bulk) در کسر از ثانیه بدون فشار به CPU
+    // 🟢 حذف گروهی (Bulk) — RAM فقط بعد از موفقیت DB تغییر می‌کند
     if (itemsToDelete.length > 0) {
         const idsToDelete = itemsToDelete.map(i => i.id);
-        await db.media.bulkDelete(idsToDelete);
+        try {
+            await db.media.bulkDelete(idsToDelete);
+        } catch (e) {
+            _reportWriteFailure(e, 'cleanupTrash', 'خطا در پاک‌سازی خودکار سطل آشغال.');
+            return false;
+        }
         const idsSet = new Set(idsToDelete);
         mediaLibrary = mediaLibrary.filter(i => !idsSet.has(i.id));
         console.log(`Trash Cleanup: ${itemsToDelete.length} items removed forever.`);
@@ -3064,9 +3475,14 @@ async function pruneUpdateLogs() {
     const days = parseInt(appSettings.logRetentionDays) || 0;
     if (!days) return 0;
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    const n = await db.updateLogs.where('timestamp').below(cutoff).delete();
-    updateLogsCache = updateLogsCache.filter(l => l.timestamp >= cutoff);
-    return n;
+    try {
+        const n = await db.updateLogs.where('timestamp').below(cutoff).delete();
+        updateLogsCache = updateLogsCache.filter(l => l.timestamp >= cutoff);
+        return n;
+    } catch (e) {
+        _reportWriteFailure(e, 'pruneUpdateLogs', 'خطا در پاک‌سازی گزارش‌های قدیمی.');
+        return false;
+    }
 }
 
 // === تنظیم نسخه اپ در هدر (داینامیک از APP_VERSION) ===
