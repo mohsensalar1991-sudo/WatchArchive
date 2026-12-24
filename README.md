@@ -5,7 +5,7 @@
 - **نسخه:** از ثابت `APP_VERSION` در `core.js` خوانده می‌شود (هدر و دکمهٔ نسخه هم از همان)
 - **وضعیت:** پایدار — باگ‌های گزارش ممیزی ۴.۱۶.۰ به‌ترتیب رفع شده‌اند (تاریخچه در `CHANGELOG.md`)
 - **زبان رابط:** فارسی (RTL)
-- **نسخهٔ پایدار (Stable):** **v4.19.4** — شاخهٔ `stable` روی همین نسخه است و Release آن Latest است؛ توسعه‌های بعدی روی `main` انجام می‌شوند (تست‌ها: ۵۵ تست Node + ۹ تست رفتاری پایتون، CI سبز).
+- **نسخهٔ پایدار (Stable):** **v4.19.4** — شاخهٔ `stable` روی همین نسخه است و Release آن Latest است؛ توسعهٔ بعدی در شاخه‌های کاری جدا از `main` انجام می‌شود و سیاست کامل آن در `DEVELOPMENT_WORKFLOW.md` است (تست‌ها: ۵۵ تست Node + ۹ تست رفتاری پایتون، CI سبز).
 
 ## اجرا
 
@@ -27,6 +27,8 @@
 | `manifesto.md` | منشور فنی و قوانین معماری پروژه |
 | `regression-checklist.md` | چک‌لیست تست رگرسیون نسخه‌ها |
 | `CHANGELOG.md` | تاریخچهٔ نسخه‌ها و چک‌لیست تست هر نسخه |
+| `DEVELOPMENT_WORKFLOW.md` | سیاست دائمی توسعهٔ ایزوله، پشتیبان‌گیری، Pre-release و انتشار نهایی |
+| `AGENTS.md` | نقطهٔ ورود عامل‌های کدنویسی و ارجاع به سیاست توسعه |
 | `tests/run-tests.mjs` | هارنس تست Node (`core.js` واقعی در `vm` با استاب DOM/Dexie/localStorage) |
 | `.github/workflows/tests.yml` | CI: `node --check` + `python3 -m py_compile` + اجرای تست‌ها |
 
@@ -55,7 +57,7 @@
 ## تست و CI
 
 - **هارنس تست:** `node tests/run-tests.mjs` — `core.js` واقعی را با استاب DOM/Dexie/localStorage در `vm` اجرا می‌کند (ایمپورت اتمیک/O(n) و ریست فایل، نگاشت صف تماشا در بک‌آپ، ذخیرهٔ تنظیمات رفتاری، درخواست‌های پشت‌سرهم بازیگر، نشان IMDb و هلپر امتیاز IMDb، ارقام `fmtNum`، Escape برای بالاترین overlay، هماهنگی کامنت نسخه، نکته‌های `poster_app.py`، ساختار `style.css` — فهرست مطالب/۲۰ بخش/انتخابگرها، ساختار `ui.js` — فهرست مطالب/۲۳ بخش/۷۲ تابع/۶۵ window export/جای بلوک‌ها، ساختار `core.js` — فهرست مطالب/۲۵ بخش/۸۲ تابع/۲۶ window export/۴۵ متغیر سراسری/جای بلوک‌ها، ساختار `index.html` — فهرست مطالب/۲۰ بخش/۱۹۶ id، ساختار `poster_app.py` — فهرست مطالب/۱۰ بخش/۱۷ متد، و ساختار خود `tests/run-tests.mjs` — فهرست مطالب/۲۰ بخش/۳۸+ تست).
-- **CI:** ورکفلو «Tests» روی هر push به `main` (`.github/workflows/tests.yml`): `node --check core.js ui.js tests/run-tests.mjs` + `python3 -m py_compile poster_app.py` + اجرای تست‌ها.
+- **CI:** ورکفلو «Tests» روی push به `main` و شاخه‌های توسعه (`dev/**`، `fix/**`، `chore/**`، `release/**`) و همچنین `workflow_dispatch` (`.github/workflows/tests.yml`): `node --check core.js ui.js tests/run-tests.mjs` + `python3 -m py_compile poster_app.py` + اجرای تست‌ها.
 - تست‌های UI واقعی/Dexie واقعی همان `regression-checklist.md` روی ویندوز است.
 
 ## نکته‌ها
