@@ -618,7 +618,8 @@ async function testActorBackgroundUpdateSequential() {
     };
   `);
   try {
-    await sandbox.runActorBackgroundUpdate();
+    const result = await sandbox.runActorBackgroundUpdate();
+    if (result !== true) throw new Error(`آپدیت خودکار بازیگر باید true برگرداند — ${result}`);
     const evs = JSON.parse(run('JSON.stringify(globalThis.__actorEvents)'));
     const names = evs.map(e => e.ev).join(',');
     if (names !== 'details-start,details-end,film-start,film-end') {
@@ -1973,6 +1974,68 @@ async function testSaveDataFailureKeepsRam() {
   fake.control.mediaAddCalls = 0;
 }
 
+async function testBackgroundUpdatePersistenceStatus() {
+  resetState();
+  const oldLastUpdated = '2019-01-01T00:00:00.000Z';
+  const item = {
+    ...makeMedia(1),
+    id: 41,
+    imdbID: 'tt0000041',
+    title: 'BG Item',
+    status: 'watchlist',
+    lastUpdated: oldLastUpdated,
+    imdbRating: '5.0'
+  };
+  run(`
+    appSettings.autoUpdate = true;
+    appSettings.dataSource = 'omdb';
+    appSettings.hybridMode = false;
+    appSettings.apiKey = 'test-key';
+    appSettings.updateLimit = 20;
+    _bgUpdateRunning = false;
+    mediaLibrary = [${JSON.stringify(item)}];
+  `);
+  fake.tables.media = [{ ...item }];
+  storageMap.delete('dailyUpdateCount');
+  storageMap.delete('lastUpdateDate');
+  storageMap.delete('bgAbortNoticeDay');
+
+  const origFetch = sandbox.fetch;
+  const origSetTimeout = sandbox.setTimeout;
+  sandbox.fetch = async () => ({
+    ok: true,
+    json: async () => ({ Response: 'True', imdbRating: '8.1', Runtime: '100', Country: 'USA', Poster: 'N/A', totalSeasons: 'N/A' })
+  });
+  sandbox.setTimeout = (fn) => { fn(); return 0; };
+
+  try {
+    fake.control.failMediaPut = true;
+    const failed = await sandbox.runBackgroundUpdate();
+    if (failed !== false) throw new Error(`runBackgroundUpdate باید در خطای DB مقدار false برگرداند — ${failed}`);
+    if (run('mediaLibrary[0].imdbRating') !== '5.0') throw new Error('خطای DB در بروزرسانی پس‌زمینه نباید RAM را تغییر دهد');
+    if (fake.tables.media[0].imdbRating !== '5.0') throw new Error('خطای DB در بروزرسانی پس‌زمینه نباید DB را تغییر دهد');
+
+    fake.control.failMediaPut = false;
+    storageMap.delete('dailyUpdateCount');
+    storageMap.delete('lastUpdateDate');
+    run(`_bgUpdateRunning = false; mediaLibrary = [${JSON.stringify(item)}];`);
+    fake.tables.media = [{ ...item }];
+    const saved = await sandbox.runBackgroundUpdate();
+    if (saved !== true) throw new Error(`runBackgroundUpdate باید در موفقیت مقدار true برگرداند — ${saved}`);
+    if (run('mediaLibrary[0].imdbRating') !== '8.1') throw new Error('بروزرسانی پس‌زمینهٔ موفق باید RAM را به‌روز کند');
+    if (fake.tables.media[0].imdbRating !== '8.1') throw new Error('بروزرسانی پس‌زمینهٔ موفق باید DB را به‌روز کند');
+  } finally {
+    fake.control.failMediaPut = false;
+    sandbox.fetch = origFetch;
+    sandbox.setTimeout = origSetTimeout;
+    resetState();
+    storageMap.delete('dailyUpdateCount');
+    storageMap.delete('lastUpdateDate');
+    storageMap.delete('bgAbortNoticeDay');
+    run('_bgUpdateRunning = false; appSettings.autoUpdate = false; appSettings.apiKey = "";');
+  }
+}
+
 async function testImportChecksumAllCountsBeforeClear() {
   resetState();
   const originalMedia = { ...makeMedia(1), id: 1, title: 'Keep me' };
@@ -2057,6 +2120,7 @@ async function testCollectionDeleteTransactionalAndRamSafe() {
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['نوشتن: خطای DB در saveData باید false برگرداند و RAM/DB را دست‌نخورده بگذارد', testSaveDataFailureKeepsRam],
+  ['بروزرسانی پس‌زمینه: نتیجهٔ ذخیره (true/false) و امنیت RAM در خطای DB', testBackgroundUpdatePersistenceStatus],
   ['ایمپورت: هر سه شمارندهٔ checksum باید پیش از هر clear بررسی شوند', testImportChecksumAllCountsBeforeClear],
   ['ایمپورت: بک‌آپ قدیمی نرمال شود و فیلدهای نامعتبر رد شوند', testLegacyBackupNormalized],
   ['کالکشن: حذف کالکشن و به‌روزرسانی آثار باید تراکنشی و امن برای RAM باشد', testCollectionDeleteTransactionalAndRamSafe],

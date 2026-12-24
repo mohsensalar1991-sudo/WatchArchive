@@ -2833,10 +2833,10 @@ async function runBackgroundUpdate() {
     // ── Guard: اگر نمونه دیگری در حال اجراست، خروج فوری ──
     if (_bgUpdateRunning) {
         console.log('[BGUpdate] Already running — skipped to prevent parallel execution.');
-        return;
+        return true;
     }
 
-    if (!appSettings.autoUpdate) return;
+    if (!appSettings.autoUpdate) return true;
 
     // 🔧 Fix#3: بررسی سخت‌گیرانه کلیدهای API قبل از هر چیز
     // اگر هیچ کلید معتبری نباشد، صرفاً خروج کن — بدون ارسال هیچ ریکوئستی
@@ -2847,18 +2847,19 @@ async function runBackgroundUpdate() {
 
     if (useOmdb && !hasOmdbKey) {
         console.log('[BGUpdate] OMDb mode but no apiKey set — skipping.');
-        return;
+        return true;
     }
     if (!useOmdb && !hasTmdbKey) {
         console.log('[BGUpdate] TMDB mode but no tmdbApiKey set — skipping.');
-        return;
+        return true;
     }
     if (!hasOmdbKey && !hasTmdbKey) {
         console.log('[BGUpdate] No API keys configured — skipping.');
-        return;
+        return true;
     }
 
     _bgUpdateRunning = true;
+    let persistenceFailed = false;
 
     try {
         const limit = parseInt(appSettings.updateLimit) || 20;
@@ -2874,7 +2875,7 @@ async function runBackgroundUpdate() {
 
         if (dailyCount >= limit) {
             console.log(`[BGUpdate] Daily limit reached (${dailyCount}/${limit}) — skipping.`);
-            return;
+            return true;
         }
         const remainingAllowed = limit - dailyCount;
 
@@ -2900,7 +2901,7 @@ async function runBackgroundUpdate() {
         const candidates = staleItems.slice(0, remainingAllowed);
         if (candidates.length === 0) {
             console.log('[BGUpdate] No stale items to update.');
-            return;
+            return true;
         }
 
         console.log(`🔄 Background Update: ${candidates.length} items (daily: ${dailyCount}/${limit})`);
@@ -2999,7 +3000,7 @@ async function runBackgroundUpdate() {
                             failureItem.updateFailCount = (candidate.updateFailCount || 0) + 1;
                             await db.media.put(failureItem);
                             _replaceMediaInRam(failureItem);
-                        } catch(_) {}
+                        } catch(_) { persistenceFailed = true; }
                         // 🔧 v4.16.4 (باگ ۱۶): در لاگ بروزرسانی 'failed' ثبت می‌شود ولی در پنل خطا (EB.capture) نه
                         try { await logUpdate(candidate.id, candidate.title, candidate.type, 'auto', 'failed', ['شناسه پیدا نشد']); } catch(_) {}
                         netStreak = 0; // پاسخ آمد ← اتصال سالم است
@@ -3016,7 +3017,12 @@ async function runBackgroundUpdate() {
                 // ✅ موفقیت: ابتدا DB، سپس جایگزینی RAM
                 delete item.lastUpdateFailedAt; delete item.updateFailCount; netStreak = 0;
                 item.lastUpdated = new Date().toISOString();
-                await db.media.put(item);
+                try {
+                    await db.media.put(item);
+                } catch (putErr) {
+                    persistenceFailed = true;
+                    throw putErr;
+                }
                 _replaceMediaInRam(item);
                 await logUpdate(item.id, item.title, item.type, 'auto', 'success',
                     updatedFields.length ? updatedFields : ['بروزرسانی کلی']);
@@ -3043,7 +3049,7 @@ async function runBackgroundUpdate() {
                         failureItem.updateFailCount = (candidate.updateFailCount || 0) + 1;
                         await db.media.put(failureItem);
                         _replaceMediaInRam(failureItem);
-                    } catch(_) {}
+                    } catch(_) { persistenceFailed = true; }
                     try { await logUpdate(candidate.id, candidate.title, candidate.type, 'auto', 'failed', [_updateFailReason(kind, e)]); } catch(_) {}
                 }
             }
@@ -3067,6 +3073,7 @@ async function runBackgroundUpdate() {
     } finally {
         _bgUpdateRunning = false;
     }
+    return !persistenceFailed;
 }
 
 let _bgActorUpdateRunning = false;
@@ -3090,16 +3097,16 @@ async function fetchActorFullData(tmdbId, { strict = false, delayMs = ACTOR_POLI
 async function runActorBackgroundUpdate() {
 if (_bgActorUpdateRunning) {
 console.log('[ActorUpdate] Already running — skipped.');
-return;
+return true;
 }
-if (!appSettings.autoUpdate || !appSettings.tmdbApiKey?.trim() || actorsLibrary.length === 0) return;
+if (!appSettings.autoUpdate || !appSettings.tmdbApiKey?.trim() || actorsLibrary.length === 0) return true;
 
 // 🔧 سقف روزانه برای آپدیت بازیگران — فقط ۱ بازیگر در روز
 const todayStr = new Date().toLocaleDateString('en-US');
 const lastActorUpdateDate = localStorage.getItem('lastActorUpdateDate');
 if (lastActorUpdateDate === todayStr) {
     console.log('[ActorUpdate] Already updated an actor today — skipping.');
-    return;
+    return true;
 }
 
 // 🛡️ Atomic Lock: ثبت قفل روزانه قبل از هر await
@@ -3114,7 +3121,7 @@ const staleActors = actorsLibrary
 
 if (staleActors.length === 0) {
     _bgActorUpdateRunning = false;
-    return;
+    return true;
 }
 
 const target = staleActors[0];
@@ -3147,6 +3154,7 @@ try {
     _replaceActorInRam(updated);
     await logUpdate(updated.id, updated.name, 'actor', 'auto', 'success', ['فیلموگرافی و پروفایل']);
     showToast(`✅ بازیگر «${updated.name}» به‌صورت خودکار بروزرسانی شد.`, { type: 'success' });
+    return true;
 } catch (e) {
     const kind = _classifyUpdateError(e);
     console.error('❌ Actor update failed:', e);
@@ -3166,6 +3174,7 @@ try {
         } catch(_) {}
     }
     try { await logUpdate(target.id, target.name, 'actor', 'auto', 'failed', [reason]); } catch(_) {}
+    return false;
 } finally {
     _bgActorUpdateRunning = false;
 }
