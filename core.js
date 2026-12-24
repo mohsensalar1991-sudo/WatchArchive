@@ -1290,6 +1290,62 @@ async function deleteCollectionWithMediaRefs(collectionId, errorMessage = '') {
     return { ok: true, updatedMedia };
 }
 
+async function _clearAllDataCore(mode = 'archive') {
+    const factoryReset = mode === 'factory';
+    const nextSettings = factoryReset ? _cloneSettings(DEFAULT_SETTINGS) : _cloneSettings(appSettings);
+    if (!factoryReset) nextSettings.watchQueue = [];
+
+    const localKeys = factoryReset
+        ? ['mediaArchiveSettings', 'lastBackupDate', 'lastUpdateDate', 'dailyUpdateCount', 'lastActorUpdateDate', 'bgAbortNoticeDay', 'archiveErrorBoundaryLogs']
+        : ['mediaArchiveSettings'];
+    const previousLocal = {};
+    localKeys.forEach(k => { try { previousLocal[k] = localStorage.getItem(k); } catch (_) { previousLocal[k] = null; } });
+    const restoreLocal = () => {
+        localKeys.forEach(k => {
+            try {
+                if (previousLocal[k] === null) localStorage.removeItem(k);
+                else localStorage.setItem(k, previousLocal[k]);
+            } catch (_) {}
+        });
+    };
+
+    try {
+        if (factoryReset) {
+            localKeys.forEach(k => localStorage.removeItem(k));
+        } else {
+            localStorage.setItem('mediaArchiveSettings', JSON.stringify(nextSettings));
+        }
+        await db.transaction('rw', db.media, db.collections, db.actors, db.updateLogs, db.settings, async () => {
+            await db.media.clear();
+            await db.collections.clear();
+            await db.actors.clear();
+            await db.updateLogs.clear();
+            if (factoryReset) {
+                await db.settings.clear();
+            } else {
+                const { apiKey, tmdbApiKey, ...safeSettings } = nextSettings;
+                await db.settings.put({ key: 'appSettings', value: safeSettings, savedAt: new Date().toISOString() });
+            }
+        });
+    } catch (e) {
+        restoreLocal();
+        _reportWriteFailure(e, 'clearAllData', 'خطا در پاک کردن دیتابیس.\nهیچ تغییری در حافظه اعمال نشد.');
+        return false;
+    }
+
+    mediaLibrary = [];
+    collectionsLibrary = [];
+    actorsLibrary = [];
+    updateLogsCache = [];
+    appSettings = nextSettings;
+    hasUnsavedChanges = false;
+    if (typeof currentCollectionId !== 'undefined') currentCollectionId = null;
+    if (factoryReset && window.EB && typeof window.EB.clearLogs === 'function') {
+        try { window.EB.clearLogs(); } catch (_) {}
+    }
+    return true;
+}
+
 async function saveData(newItem = null, isEdit = false, skipRefresh = false) {
     if (!newItem) {
         // 🔧 Fix#2: این شاخه نباید هرگز اجرا شود.

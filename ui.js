@@ -2201,27 +2201,50 @@ function setupScrollToTopButton() {
     update();
 }
 
-window.clearAllData = async () => {
-    const confirmMsg = await showCustomPrompt("هشدار: تمام اطلاعات پاک خواهد شد!\nبرای تایید، عبارت DELETE را با حروف بزرگ تایپ کنید:", "حذف کل آرشیو");
-    if (confirmMsg === "DELETE") {
-        try {
-            await db.transaction('rw', db.media, db.collections, db.actors, db.updateLogs, async () => {
-                await db.media.clear();
-                await db.collections.clear();
-                await db.actors.clear();
-                await db.updateLogs.clear();
-            });
-        } catch (e) {
-            _reportWriteFailure(e, 'clearAllData', 'خطا در پاک کردن دیتابیس.\nهیچ تغییری در حافظه اعمال نشد.');
-            return false;
-        }
+function _chooseClearDataMode() {
+    return new Promise((resolve) => {
+        const overlay = _msgBox({
+            tone: 'danger',
+            title: 'حذف داده‌ها',
+            message: 'کدام نوع پاک‌سازی را انجام دهم؟',
+            bodyExtra: '<div class="message-note"><b>۱. پاک کردن داده‌های آرشیو:</b> فیلم‌ها، سریال‌ها، لیست‌ها، بازیگران، گزارش‌ها و صف تماشا پاک می‌شوند؛ تنظیمات و کلیدهای API می‌مانند.</div>'
+                     + '<div class="message-note"><b>۲. ریست فکتوری کامل:</b> همهٔ موارد بالا به‌علاوهٔ تنظیمات، کلیدهای API، تاریخ بک‌آپ و لاگ‌های خطا پاک می‌شوند.</div>',
+            buttons: [
+                { id: 'archive', kind: 'danger', label: 'فقط داده‌های آرشیو' },
+                { id: 'factory', kind: 'danger', label: 'ریست فکتوری کامل' },
+                { id: 'cancel', kind: 'ghost', label: 'انصراف' }
+            ],
+            stack: true
+        });
+        const done = (value) => { overlay.remove(); resolve(value); };
+        _msgWire(overlay, {
+            archive: () => done('archive'),
+            factory: () => done('factory'),
+            cancel: () => done(null)
+        }, { esc: 'cancel', focus: 'cancel' });
+    });
+}
 
-        mediaLibrary = [];
-        collectionsLibrary = [];
-        actorsLibrary = [];
-        updateLogsCache = [];
-        refreshCurrentTab();
-        showToast('دیتابیس به طور کامل پاک شد', { type: 'success' });
+window.clearAllData = async () => {
+    const mode = await _chooseClearDataMode();
+    if (!mode) return false;
+    const isFactory = mode === 'factory';
+    const confirmMsg = await showCustomPrompt(
+        isFactory
+            ? "هشدار ریست فکتوری: همهٔ آثار، لیست‌ها، بازیگران، گزارش‌ها، تنظیمات، کلیدهای API، تاریخ بک‌آپ و لاگ‌های خطا پاک خواهند شد!\nبرای تایید، عبارت DELETE را با حروف بزرگ تایپ کنید:"
+            : "هشدار: همهٔ آثار، لیست‌ها، بازیگران، گزارش‌ها و صف تماشا پاک خواهند شد! (تنظیمات و کلیدهای API می‌مانند)\nبرای تایید، عبارت DELETE را با حروف بزرگ تایپ کنید:",
+        isFactory ? 'ریست فکتوری کامل' : 'پاک کردن داده‌های آرشیو'
+    );
+    if (confirmMsg === "DELETE") {
+        const ok = await _clearAllDataCore(mode);
+        if (!ok) return false;
+        _applySettingsEverywhere();
+        showToast(
+            isFactory
+                ? 'ریست فکتوری کامل انجام شد؛ تنظیمات و کلیدهای API هم پاک شدند.'
+                : 'داده‌های آرشیو پاک شد؛ تنظیمات و کلیدهای API دست‌نخورده ماندند.',
+            { type: 'info' }
+        );
         return true;
     } else if (confirmMsg !== null) {
         await showCustomAlert('عبارت وارد شده اشتباه است. عملیات لغو شد.', 'خطا در تایید');

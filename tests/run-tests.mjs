@@ -136,7 +136,8 @@ function createFakeDexie() {
     failMediaAddAt: Infinity,
     mediaAddCalls: 0,
     failMediaPut: false,
-    failMediaBulkPut: false
+    failMediaBulkPut: false,
+    failMediaClear: false
   };
 
   const makeTable = (name) => ({
@@ -156,15 +157,19 @@ function createFakeDexie() {
     },
     put: async (obj) => {
       if (name === 'media' && control.failMediaPut) throw new Error('simulated media.put failure');
-      const i = tables[name].findIndex(x => x.id === obj.id);
+      const keyField = name === 'settings' ? 'key' : 'id';
+      const i = tables[name].findIndex(x => x[keyField] === obj[keyField]);
       if (i >= 0) tables[name][i] = { ...obj }; else tables[name].push({ ...obj });
-      return obj.id;
+      return obj[keyField];
     },
     delete: async (id) => {
       const i = tables[name].findIndex(x => (name === 'settings' ? x.key === id : x.id === id));
       if (i >= 0) tables[name].splice(i, 1);
     },
-    clear: async () => { tables[name] = []; },
+    clear: async () => {
+      if (name === 'media' && control.failMediaClear) throw new Error('simulated media.clear failure');
+      tables[name] = [];
+    },
     bulkDelete: async (ids) => {
       const set = new Set(ids);
       tables[name] = tables[name].filter(x => !set.has(x.id));
@@ -280,6 +285,7 @@ function resetState() {
   fake.control.mediaAddCalls = 0;
   fake.control.failMediaPut = false;
   fake.control.failMediaBulkPut = false;
+  fake.control.failMediaClear = false;
 }
 
 function state() {
@@ -2317,6 +2323,116 @@ async function testLogRetentionKeepAllMatchesLabel() {
   if (!html.includes('گزارش‌ها بدون محدودیت تعداد می‌مانند')) throw new Error('D-14: توضیح تنظیم باید با «همیشه نگه‌دار» یکی باشد');
 }
 
+async function testClearAllDataTwoModesAndRollback() {
+  const seed = () => {
+    resetState();
+    const media = { ...makeMedia(1), id: 1, title: 'Keep', collectionIds: [2] };
+    const collection = { id: 2, name: 'My List', createdDate: '2026-01-01T00:00:00.000Z' };
+    const actor = makeActor(1, 77);
+    run(`
+      mediaLibrary = [${JSON.stringify(media)}];
+      collectionsLibrary = [${JSON.stringify(collection)}];
+      actorsLibrary = [${JSON.stringify(actor)}];
+      updateLogsCache = [{ id: 1, message: 'log' }];
+      appSettings = Object.assign({}, DEFAULT_SETTINGS, {
+        apiKey: 'omdb-key', tmdbApiKey: 'tmdb-key', theme: 'ocean',
+        watchQueue: [1], defaultTab: 'stats'
+      });
+      currentCollectionId = 2;
+      hasUnsavedChanges = true;
+    `);
+    fake.tables.media = [{ ...media }];
+    fake.tables.collections = [{ ...collection }];
+    fake.tables.actors = [{ ...actor }];
+    fake.tables.updateLogs = [{ id: 1, message: 'log' }];
+    fake.tables.settings = [{ key: 'appSettings', value: { theme: 'ocean', watchQueue: [1] }, savedAt: '2026-01-01T00:00:00.000Z' }];
+    storageMap.set('mediaArchiveSettings', JSON.stringify({ apiKey: 'omdb-key', tmdbApiKey: 'tmdb-key', theme: 'ocean', watchQueue: [1], defaultTab: 'stats' }));
+    storageMap.set('lastBackupDate', '2026-01-02T00:00:00.000Z');
+    storageMap.set('lastUpdateDate', '1/1/2026');
+    storageMap.set('dailyUpdateCount', '5');
+    storageMap.set('lastActorUpdateDate', '1/1/2026');
+    storageMap.set('bgAbortNoticeDay', '1/1/2026');
+    storageMap.set('archiveErrorBoundaryLogs', '[{"message":"old"}]');
+  };
+
+  // خطای DB: نه جدول‌ها و نه RAM و نه localStorage نباید تغییر کنند
+  seed();
+  fake.control.failMediaClear = true;
+  const failed = await sandbox._clearAllDataCore('archive');
+  if (failed !== false) throw new Error('D-10: خطای DB باید false برگرداند');
+  if (fake.tables.media.length !== 1 || fake.tables.collections.length !== 1 || fake.tables.actors.length !== 1 || fake.tables.updateLogs.length !== 1 || fake.tables.settings.length !== 1) {
+    throw new Error('D-10: خطای تراکنش نباید جدول‌ها را تغییر دهد');
+  }
+  if (run('mediaLibrary.length') !== 1 || run('collectionsLibrary.length') !== 1 || run('actorsLibrary.length') !== 1 || run('updateLogsCache.length') !== 1) {
+    throw new Error('D-10: خطای DB نباید RAM را پاک کند');
+  }
+  if (run('appSettings.apiKey') !== 'omdb-key' || run('appSettings.watchQueue[0]') !== 1 || run('currentCollectionId') !== 2) {
+    throw new Error('D-10: خطای DB نباید تنظیمات/RAM را تغییر دهد');
+  }
+  if (JSON.parse(storageMap.get('mediaArchiveSettings')).watchQueue[0] !== 1) throw new Error('D-10: خطای DB نباید localStorage را تغییر دهد');
+  fake.control.failMediaClear = false;
+
+  // گزینهٔ ۱: فقط داده‌های آرشیو
+  const archiveOk = await sandbox._clearAllDataCore('archive');
+  if (archiveOk !== true) throw new Error('D-10: پاک کردن آرشیو باید موفق شود');
+  if (fake.tables.media.length || fake.tables.collections.length || fake.tables.actors.length || fake.tables.updateLogs.length) {
+    throw new Error('D-10: داده‌های آرشیو باید از DB پاک شوند');
+  }
+  if (run('mediaLibrary.length') || run('collectionsLibrary.length') || run('actorsLibrary.length') || run('updateLogsCache.length')) {
+    throw new Error('D-10: داده‌های آرشیو باید از RAM پاک شوند');
+  }
+  if (run('appSettings.apiKey') !== 'omdb-key' || run('appSettings.tmdbApiKey') !== 'tmdb-key' || run('appSettings.theme') !== 'ocean') {
+    throw new Error('D-10: در حالت آرشیو تنظیمات و کلیدهای API باید بمانند');
+  }
+  if (run('appSettings.watchQueue.length') !== 0 || run('currentCollectionId') !== null || run('hasUnsavedChanges') !== false) {
+    throw new Error('D-10: در حالت آرشیو صف تماشا و وضعیت انتخاب باید پاک شوند');
+  }
+  if (fake.tables.settings.length !== 1 || fake.tables.settings[0].key !== 'appSettings') throw new Error('D-10: ردیف تنظیمات باید بماند');
+  if (fake.tables.settings[0].value.watchQueue.length !== 0 || 'apiKey' in fake.tables.settings[0].value || 'tmdbApiKey' in fake.tables.settings[0].value) {
+    throw new Error('D-10: تنظیمات ذخیره‌شده باید صف خالی و بدون کلید API باشد');
+  }
+  const storedArchive = JSON.parse(storageMap.get('mediaArchiveSettings'));
+  if (storedArchive.apiKey !== 'omdb-key' || storedArchive.tmdbApiKey !== 'tmdb-key' || storedArchive.watchQueue.length !== 0) {
+    throw new Error('D-10: localStorage در حالت آرشیو باید کلیدها را نگه دارد و صف را خالی کند');
+  }
+  if (storageMap.get('lastBackupDate') !== '2026-01-02T00:00:00.000Z' || storageMap.get('archiveErrorBoundaryLogs') === undefined) {
+    throw new Error('D-10: در حالت آرشیو تاریخ بک‌آپ و لاگ خطا باید بمانند');
+  }
+
+  // گزینهٔ ۲: ریست فکتوری کامل + rollback خطای تراکنش
+  seed();
+  fake.control.failMediaClear = true;
+  const failedFactory = await sandbox._clearAllDataCore('factory');
+  if (failedFactory !== false) throw new Error('D-10: خطای DB در ریست فکتوری باید false برگرداند');
+  if (fake.tables.settings.length !== 1 || storageMap.get('mediaArchiveSettings') === undefined || storageMap.get('lastBackupDate') === undefined) {
+    throw new Error('D-10: خطای ریست فکتوری نباید تنظیمات/localStorage را تغییر دهد');
+  }
+  fake.control.failMediaClear = false;
+  const factoryOk = await sandbox._clearAllDataCore('factory');
+  if (factoryOk !== true) throw new Error('D-10: ریست فکتوری باید موفق شود');
+  for (const table of ['media', 'collections', 'actors', 'updateLogs', 'settings']) {
+    if (fake.tables[table].length !== 0) throw new Error(`D-10: ریست فکتوری باید جدول ${table} را خالی کند`);
+  }
+  if (run('mediaLibrary.length') || run('collectionsLibrary.length') || run('actorsLibrary.length') || run('updateLogsCache.length')) {
+    throw new Error('D-10: ریست فکتوری باید RAM را خالی کند');
+  }
+  if (run('appSettings.apiKey') !== '' || run('appSettings.tmdbApiKey') !== '' || run('appSettings.theme') !== run('DEFAULT_SETTINGS.theme')) {
+    throw new Error('D-10: ریست فکتوری باید تنظیمات پیش‌فرض را برگرداند');
+  }
+  for (const key of ['mediaArchiveSettings', 'lastBackupDate', 'lastUpdateDate', 'dailyUpdateCount', 'lastActorUpdateDate', 'bgAbortNoticeDay', 'archiveErrorBoundaryLogs']) {
+    if (storageMap.has(key)) throw new Error(`D-10: کلید localStorage «${key}» باید در ریست فکتوری پاک شود`);
+  }
+  resetState();
+
+  const ui = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  for (const needle of ['فقط داده‌های آرشیو', 'ریست فکتوری کامل', 'تنظیمات و کلیدهای API می‌مانند', 'کلیدهای API، تاریخ بک‌آپ و لاگ‌های خطا']) {
+    if (!ui.includes(needle)) throw new Error(`D-10: گزینه/توضیح «${needle}» در UI پیدا نشد`);
+  }
+  if (!ui.includes('_clearAllDataCore(mode)')) throw new Error('D-10: clearAllData باید از هستهٔ دوحالته استفاده کند');
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  if (!html.includes('پاک کردن داده‌ها (آرشیو یا ریست فکتوری)')) throw new Error('D-10: عنوان دکمه باید دو حالت را نشان دهد');
+}
+
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
@@ -2333,6 +2449,7 @@ const tests = [
   ['D-11: فیلدهای IMDb کد tt خالی را بپذیرند و نرمال کنند', testImdbBareCodeFields],
   ['D-12/D-13: متن سطل آشغال از تنظیمات و برچسب حجم دقیق', testTrashRetentionAndHealthLabels],
   ['D-14: «همیشه نگه‌دار» واقعاً همهٔ گزارش‌ها را نگه دارد', testLogRetentionKeepAllMatchesLabel],
+  ['D-10: حذف آرشیو یا ریست فکتوری کامل + rollback و حفظ RAM', testClearAllDataTwoModesAndRollback],
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
   ['ایمپورت: خطای تراکنش نباید RAM را نیمه‌آپدیت بگذارد (باگ ۱۳)', testTransactionFailureKeepsRamUnchanged],
   ['ایمپورت جایگزینی: خطای اعتبارسنجی نباید هیچ داده‌ای را حذف کند (v4.18.11)', testReplaceValidationFailureKeepsEverything],
