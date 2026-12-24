@@ -4,6 +4,16 @@
 
 ---
 
+## 🟢 v4.19.2 — نسخهٔ اجرایی ویندوزی پوستر (GitHub Actions + PyInstaller)
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (۵۳ تست Node + ۶ تست رفتاری پایتون PASS)
+- [ ] workflow «Build poster_app EXE» روی push/دستی سبز است و artifact با نام `WatchArchive-PosterApp-v4.19.2` ساخته شود
+- [ ] هنگام انتشار Release، فایل `WatchArchive-PosterApp-v4.19.2.exe` به‌صورت خودکار به همان Release پیوست شود
+- [ ] exe روی ویندوز بدون نصب پایتون باز شود: هدر `WatchArchive` با نسخهٔ `v4.19.2`، انتخاب فایل، دانلود پوستر، راهنما و Drag & Drop کار کنند
+- [ ] در صورت هشدار هوشمند ویندوز/آنتی‌ویروس برای فایل PyInstaller، اجرای فایل را تأیید کن
+
+---
+
 ## 🟢 v4.19.1 — اعتبارسنجی بک‌آپ، پاک‌سازی امن، وضعیت خطا و Drop امن
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (`node --check` سه فایل + `py_compile` + `node tests/run-tests.mjs` + `python3 tests/test_poster_app_behavior.py` — ۵۳ تست Node و ۶ تست رفتاری پایتون PASS)
