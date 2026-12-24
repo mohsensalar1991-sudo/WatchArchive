@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Behavioral tests for poster_app.py (no display / no real Tk required).
 import json
+import hashlib
 import os
 import queue
 import sys
@@ -302,6 +303,171 @@ class PosterAppBehaviorTests(unittest.TestCase):
         self.assertEqual(app.file_path.get(), "still.json")
         self.assertTrue(app.dialogs)
         self.assertEqual(app.dialogs[-1][0][0], "فایل نامعتبر")
+
+    def test_safe_filename_components_preserve_valid_names(self):
+        self.assertEqual(poster_app._movie_poster_filename({"imdbID": "tt1234567"}), "tt1234567.jpg")
+        self.assertEqual(poster_app._movie_poster_filename({"id": 42}), "local_42.jpg")
+        self.assertEqual(poster_app._actor_profile_filename({"tmdbId": 12345}), "12345.jpg")
+        self.assertEqual(poster_app._actor_profile_filename({"id": 7}), "local_actor_7.jpg")
+        self.assertEqual(poster_app._actor_film_filename({"tmdbId": 98}), "98.jpg")
+        expected_hash = hashlib.md5("Some Film".encode("utf-8")).hexdigest()[:10]
+        self.assertEqual(poster_app._actor_film_filename({"title": "Some Film"}), f"film_{expected_hash}.jpg")
+
+        evil_movie = poster_app._movie_poster_filename({"imdbID": "../../escape"})
+        self.assertEqual(evil_movie, "escape.jpg")
+        evil_win = poster_app._movie_poster_filename({"imdbID": "..\\..\\win\\path"})
+        self.assertEqual(evil_win, "win_path.jpg")
+        for name in (evil_movie, evil_win):
+            self.assertNotIn("..", name)
+            self.assertNotIn("/", name)
+            self.assertNotIn("\\", name)
+        with self.assertRaises(ValueError):
+            poster_app._safe_output_path(self.td, "../outside.jpg")
+
+    def test_download_writes_only_inside_output_dirs_with_sanitized_names(self):
+        class FakeResponse:
+            status_code = 200
+            headers = {"Content-Type": "image/jpeg"}
+            content = b"IMG-DATA"
+
+        class FakeSession:
+            def mount(self, *args, **kwargs):
+                pass
+            def get(self, *args, **kwargs):
+                return FakeResponse()
+
+        old_session = poster_app.requests.Session
+        poster_app.requests.Session = FakeSession
+        try:
+            path = self._write_backup({
+                "media": [
+                    {"imdbID": "tt123", "posterUrl": "https://example.com/a.jpg", "title": "Valid"},
+                    {"imdbID": "../../escape_movie", "posterUrl": "https://example.com/b.jpg", "title": "Evil"},
+                ],
+                "actors": [
+                    {
+                        "tmdbId": "../../escape_actor",
+                        "name": "Evil Actor",
+                        "photoUrl": "https://example.com/p.jpg",
+                        "filmography": [
+                            {"tmdbId": "../../escape_film", "posterPath": "https://example.com/f.jpg", "title": "Evil Film"},
+                            {"tmdbId": 77, "posterPath": "https://example.com/g.jpg", "title": "Valid Film"},
+                        ],
+                    }
+                ],
+            })
+            app = make_app()
+            app.download_process(make_opts(
+                path, download_movies=True, download_actors=True,
+                download_actor_photos=True, download_actor_films=True,
+            ))
+        finally:
+            poster_app.requests.Session = old_session
+
+        expected_files = [
+            os.path.join(self.td, "data", "posters", "tt123.jpg"),
+            os.path.join(self.td, "data", "posters", "escape_movie.jpg"),
+            os.path.join(self.td, "data", "actor-posters", "profiles", "escape_actor.jpg"),
+            os.path.join(self.td, "data", "actor-posters", "movie-posters", "escape_film.jpg"),
+            os.path.join(self.td, "data", "actor-posters", "movie-posters", "77.jpg"),
+        ]
+        for file_path in expected_files:
+            self.assertTrue(os.path.isfile(file_path), file_path)
+            with open(file_path, "rb") as handle:
+                self.assertEqual(handle.read(), b"IMG-DATA")
+        self.assertFalse(os.path.exists(os.path.join(self.td, "data", "escape_movie.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(self.td, "escape_movie.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(self.td, "data", "escape_actor.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(self.td, "data", "escape_film.jpg")))
+
+    def test_atomic_write_keeps_original_on_failure_and_cleans_temp(self):
+        target = os.path.join(self.td, "poster.jpg")
+        with open(target, "wb") as handle:
+            handle.write(b"old-bytes")
+        original_replace = poster_app.os.replace
+        def failing_replace(src, dst):
+            raise OSError("replace failed")
+        poster_app.os.replace = failing_replace
+        try:
+            with self.assertRaises(OSError):
+                poster_app._atomic_write_bytes(target, b"new-bytes")
+        finally:
+            poster_app.os.replace = original_replace
+        with open(target, "rb") as handle:
+            self.assertEqual(handle.read(), b"old-bytes")
+        self.assertEqual([n for n in os.listdir(self.td) if n.startswith(".watcharchive_")], [])
+        poster_app._atomic_write_bytes(target, b"new-bytes")
+        with open(target, "rb") as handle:
+            self.assertEqual(handle.read(), b"new-bytes")
+        self.assertEqual([n for n in os.listdir(self.td) if n.startswith(".watcharchive_")], [])
+
+    def test_optimize_png_writes_png_and_keeps_mode(self):
+        saved = {}
+
+        class FakeImage:
+            def __init__(self, width=2000, height=3000, mode="RGBA"):
+                self.width = width
+                self.height = height
+                self.mode = mode
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def copy(self):
+                return FakeImage(self.width, self.height, self.mode)
+            def convert(self, mode):
+                self.mode = mode
+                return self
+            def resize(self, dims, filt):
+                self.width, self.height = dims
+                return self
+            def save(self, buf, format=None, **kwargs):
+                saved["format"] = format
+                saved["kwargs"] = kwargs
+                saved["mode"] = self.mode
+                buf.write(b"PNG-DATA")
+
+        class FakeImageModule:
+            @staticmethod
+            def open(path):
+                return FakeImage()
+
+        had_image = hasattr(poster_app, "Image")
+        old_image = getattr(poster_app, "Image", None)
+        old_pil = poster_app.PIL_INSTALLED
+        poster_app.Image = FakeImageModule
+        poster_app.PIL_INSTALLED = True
+        try:
+            path = os.path.join(self.td, "poster.png")
+            with open(path, "wb") as handle:
+                handle.write(b"original-png-bytes")
+            app = object.__new__(poster_app.PosterDownloaderApp)
+            status, before, after = app.optimize_poster_file(path)
+            self.assertEqual(status, "changed")
+            self.assertEqual(saved.get("format"), "PNG")
+            self.assertEqual(saved.get("mode"), "RGBA")
+            self.assertEqual(before, len(b"original-png-bytes"))
+            self.assertEqual(after, len(b"PNG-DATA"))
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(), b"PNG-DATA")
+            self.assertEqual([n for n in os.listdir(self.td) if n.startswith(".watcharchive_")], [])
+        finally:
+            poster_app.PIL_INSTALLED = old_pil
+            if had_image:
+                poster_app.Image = old_image
+            else:
+                delattr(poster_app, "Image")
+
+    @unittest.skipUnless(poster_app.PIL_INSTALLED, "Pillow not installed")
+    def test_optimize_png_real_pillow_keeps_png_signature(self):
+        from PIL import Image as RealImage
+        path = os.path.join(self.td, "real-poster.png")
+        RealImage.new("RGBA", (1200, 900), (255, 0, 0, 128)).save(path)
+        app = object.__new__(poster_app.PosterDownloaderApp)
+        status, before, after = app.optimize_poster_file(path)
+        self.assertEqual(status, "changed")
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(8), b"\x89PNG\r\n\x1a\n")
 
 
 class ExePackagingBehaviorTests(unittest.TestCase):

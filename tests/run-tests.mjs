@@ -57,7 +57,7 @@
 // ============================================================
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL as NodeURL } from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
 
@@ -209,6 +209,9 @@ function createFakeDexie() {
 // ── ساخت context و لود core.js ─────────────────────────────
 const fake = createFakeDexie();
 const storageMap = new Map();
+const TestURL = class extends NodeURL {};
+TestURL.createObjectURL = () => 'blob:test';
+TestURL.revokeObjectURL = () => {};
 const sandbox = {
   console,
   setTimeout, clearTimeout, setInterval, clearInterval,
@@ -222,7 +225,7 @@ const sandbox = {
   navigator: { onLine: true, userAgent: 'watcharchive-test-harness' },
   Dexie: function FakeDexie() { return fake.db; },
   fetch: async () => { throw new Error('fetch is not stubbed in tests'); },
-  URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },
+  URL: TestURL,
   Blob: class FakeBlob { constructor() {} },
   alert: () => {}, confirm: () => true, prompt: () => null,
   addEventListener: () => {}
@@ -2116,6 +2119,96 @@ async function testCollectionDeleteTransactionalAndRamSafe() {
   if (JSON.stringify(ok.updatedMedia[0].collectionIds) !== '[6]') throw new Error('خروجی helper باید رکوردهای به‌روز را برگرداند');
 }
 
+async function testSanitizeUrlProtocolsAndLocalPaths() {
+  resetState();
+  const out = JSON.parse(run(`JSON.stringify({
+    https: sanitizeUrl('https://example.com/poster.jpg?a=1'),
+    http: sanitizeUrl('http://example.com/p.jpg'),
+    file: sanitizeUrl('file:///C:/WatchArchive/data/posters/tt1.jpg'),
+    local: sanitizeUrl('data/posters/tt1.jpg'),
+    localDot: sanitizeUrl('./data/actor-posters/profiles/1.jpg'),
+    javascript: sanitizeUrl('javascript:alert(1)'),
+    dataUri: sanitizeUrl('data:text/html,<script>alert(1)</script>'),
+    vb: sanitizeUrl('vbscript:msgbox(1)'),
+    spacedJs: sanitizeUrl('  javascript:alert(1)'),
+    na: sanitizeUrl('N/A')
+  })`));
+  if (out.https !== 'https://example.com/poster.jpg?a=1') throw new Error(`https باید مجاز باشد — ${out.https}`);
+  if (out.http !== 'http://example.com/p.jpg') throw new Error(`http باید مجاز باشد — ${out.http}`);
+  if (out.file !== 'file:///C:/WatchArchive/data/posters/tt1.jpg') throw new Error(`file باید برای مسیر محلی مجاز باشد — ${out.file}`);
+  if (out.local !== 'data/posters/tt1.jpg') throw new Error(`مسیر نسبی پوستر باید بماند — ${out.local}`);
+  if (out.localDot !== './data/actor-posters/profiles/1.jpg') throw new Error(`مسیر ./ پوستر باید بماند — ${out.localDot}`);
+  for (const key of ['javascript', 'dataUri', 'vb', 'spacedJs', 'na']) {
+    if (out[key] !== '') throw new Error(`sanitizeUrl باید ${key} را رد کند — ${out[key]}`);
+  }
+  const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  if (!/new URL\(cleanUrl\)/.test(core)) throw new Error('sanitizeUrl باید از new URL استفاده کند');
+}
+
+function testTmdbHttpErrorClassification() {
+  const out = JSON.parse(run(`JSON.stringify({
+    auth401: _tmdbHttpErrorMessage({ ok: false, status: 401 }),
+    auth403: _tmdbHttpErrorMessage({ ok: false, status: 403 }),
+    quota: _tmdbHttpErrorMessage({ ok: false, status: 429 }),
+    server: _tmdbHttpErrorMessage({ ok: false, status: 503 }),
+    generic: _tmdbHttpErrorMessage({ ok: false, status: 400 }, 'جستجوی عنوان در TMDB')
+  })`));
+  if (!out.auth401.includes('کلید') || !out.auth401.includes('401')) throw new Error(`خطای کلید TMDB باید جدا باشد — ${out.auth401}`);
+  if (!out.auth403.includes('کلید')) throw new Error(`HTTP 403 باید خطای دسترسی/کلید باشد — ${out.auth403}`);
+  if (!out.quota.includes('سهمیه') || !out.quota.includes('429')) throw new Error(`خطای سهمیه TMDB باید جدا باشد — ${out.quota}`);
+  if (!out.server.includes('سرور') || !out.server.includes('503')) throw new Error(`خطای سرور TMDB باید جدا باشد — ${out.server}`);
+  if (!out.generic.includes('جستجوی عنوان در TMDB') || !out.generic.includes('400')) throw new Error(`خطای عمومی TMDB نامعتبر است — ${out.generic}`);
+  const thrown = JSON.parse(run(`(() => { try { _assertTmdbResponseOk({ ok: false, status: 429 }, 'x'); return JSON.stringify({ threw: false }); } catch (e) { return JSON.stringify({ threw: true, status: e.tmdbStatus, msg: e.message }); } })()`));
+  if (!thrown.threw || thrown.status !== 429 || !String(thrown.msg).includes('سهمیه')) throw new Error(`_assertTmdbResponseOk باید خطای 429 را پرتاب کند — ${JSON.stringify(thrown)}`);
+  const passed = JSON.parse(run(`(() => { const r = _assertTmdbResponseOk({ ok: true, status: 200 }, 'x'); return JSON.stringify({ ok: r.ok }); })()`));
+  if (!passed.ok) throw new Error('_assertTmdbResponseOk نباید پاسخ سالم را رد کند');
+  const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  const ui = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  if ((core.match(/_assertTmdbResponseOk\(/g) || []).length < 4) throw new Error('fetchTmdbData باید res.ok را در مراحل find/search/detail بررسی کند');
+  if (!ui.includes("_assertTmdbResponseOk(res, 'جستجوی IMDb بازیگر در TMDB')") || !ui.includes("_assertTmdbResponseOk(res, 'جستجوی بازیگر در TMDB')")) {
+    throw new Error('جستجوی دستی بازیگر در TMDB باید res.ok را بررسی کند');
+  }
+}
+
+function testUiEscapingAndLogPrivacy() {
+  const ui = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const core = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  if (!ui.includes('function _localPosterPath(item)')) throw new Error('هلپر مسیر لوکال پوستر در ui.js پیدا نشد');
+  if ((ui.match(/escapeHtml\(_localPosterPath\(/g) || []).length < 6) throw new Error('همهٔ مسیرهای لوکال پوستر باید escape شوند');
+  for (const needle of [
+    'escapeHtml(String(item.runtime))',
+    'escapeHtml(String(film.year || 0))',
+    "escapeHtml(String(film.year || '---'))",
+    'escapeHtml(`https://www.imdb.com/title/${film.imdbId}/`)',
+    'escapeHtml(`https://www.imdb.com/name/${actor.imdbId}/`)',
+    'escapeHtml(String(person.id))',
+    'const safePhotoUrl = escapeHtml(sanitizeUrl(photoUrl));'
+  ]) {
+    if (!ui.includes(needle)) throw new Error(`ui.js: escape شدن مقدار پویا گم شده — ${needle}`);
+  }
+  if (!core.includes('escapeHtml(String(m.id))')) throw new Error('core.js: id پیشنهاد عنوان باید escape شود');
+  if (!core.includes('const safeGenre = escapeHtml(genre);')) throw new Error('core.js: genre checkbox باید escape شود');
+  if (/refreshItemData:\$\{item\?\.title/.test(ui) || /refreshActorData:\$\{actor\?\.name/.test(ui) ||
+      /runBackgroundUpdate:\$\{candidate\.title/.test(core) || /runActorBackgroundUpdate:\$\{target\.name/.test(core)) {
+    throw new Error('S-03: نام آثار/بازیگران نباید در context لاگ خطا باشد');
+  }
+  if (!ui.includes('refreshItemData:${item?.id ?? id}') || !ui.includes('refreshActorData:${actorId}') ||
+      !core.includes('runBackgroundUpdate:${candidate.id}') || !core.includes('runActorBackgroundUpdate:${target.id}')) {
+    throw new Error('S-03: context لاگ خطا باید فقط شناسهٔ غیرشفاف داشته باشد');
+  }
+  if (core.includes('Update failed for "${candidate.title}"')) throw new Error('S-03: پیام console.error بروزرسانی نباید عنوان اثر را داشته باشد');
+}
+
+function testOfflineRuntimeErrorNotNetwork() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const start = html.indexOf('function _isNetworkError(');
+  if (start === -1) throw new Error('index.html: _isNetworkError پیدا نشد');
+  const end = html.indexOf('\n        }', start);
+  const body = html.slice(start, end === -1 ? start + 1200 : end);
+  if (/navigator\.onLine/.test(body)) throw new Error('D-06: آفلاین بودن به‌تنهایی نباید خطای runtime را شبکه‌ای کند');
+  if (!body.includes('failed to fetch') || !body.includes('networkerror')) throw new Error('D-06: تشخیص شبکه باید بر اساس متن خطا باشد');
+}
+
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
@@ -2124,6 +2217,10 @@ const tests = [
   ['ایمپورت: هر سه شمارندهٔ checksum باید پیش از هر clear بررسی شوند', testImportChecksumAllCountsBeforeClear],
   ['ایمپورت: بک‌آپ قدیمی نرمال شود و فیلدهای نامعتبر رد شوند', testLegacyBackupNormalized],
   ['کالکشن: حذف کالکشن و به‌روزرسانی آثار باید تراکنشی و امن برای RAM باشد', testCollectionDeleteTransactionalAndRamSafe],
+  ['S-01: sanitizeUrl فقط پروتکل‌های مجاز را با new URL بپذیرد و مسیر محلی بماند', testSanitizeUrlProtocolsAndLocalPaths],
+  ['D-05: خطای کلید/سهمیه/سرور TMDB باید جدا تشخیص داده شود', testTmdbHttpErrorClassification],
+  ['S-01/S-03: escape مقادیر پویا در HTML و حذف نام از context لاگ خطا', testUiEscapingAndLogPrivacy],
+  ['D-06: آفلاین بودن به‌تنهایی خطای runtime را شبکه‌ای نکند', testOfflineRuntimeErrorNotNetwork],
   ['ایمپورت: شمارش normalizeString باید O(n) باشد نه O(n²) (باگ ۱۲)', testNormalizeCallsLinear],
   ['ایمپورت: خطای تراکنش نباید RAM را نیمه‌آپدیت بگذارد (باگ ۱۳)', testTransactionFailureKeepsRamUnchanged],
   ['ایمپورت جایگزینی: خطای اعتبارسنجی نباید هیچ داده‌ای را حذف کند (v4.18.11)', testReplaceValidationFailureKeepsEverything],

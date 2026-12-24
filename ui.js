@@ -48,6 +48,11 @@
 // دارن، نه یه تکرار ساده — یکی‌کردنشون باعث می‌شد این تفاوت‌های عمدی گم بشن.
 // ===============================
 
+function _localPosterPath(item) {
+    const localFileName = item.imdbID ? `${item.imdbID}.jpg` : `local_${item.id}.jpg`;
+    return `data/posters/${localFileName}`;
+}
+
 /**
  * ساخت HTML پوستر با استراتژی Hybrid Pathing (لوکال → ریموت → fallback خاکستری)
  * مطابق مانیفیست اصل ۶.
@@ -69,8 +74,7 @@ function buildPosterHtml(item, opts = {}) {
     if (!hasRemote && !alwaysRender) return '';
 
     const safeTitle = escapeHtml(item.title);
-    const localFileName = item.imdbID ? `${item.imdbID}.jpg` : `local_${item.id}.jpg`;
-    const localPath = `data/posters/${localFileName}`;
+    const localPath = escapeHtml(_localPosterPath(item));
 
     // فقط وقتی posterUrl واقعی داریم قابل کلیک/زوم می‌شه؛ حالت alwaysRender بدون
     // posterUrl فقط یه placeholder ساکنه (چیزی برای زوم کردن روش وجود نداره)
@@ -178,7 +182,8 @@ function renderItemCard(item, isWatchlist, isCollectionItem = false) {
     }
 
     // دکمه‌های عملیاتی — 🔧 v4.13.0: دکمه‌ی آیکنیِ یکدست (.act) به‌جای .btn-sm + رنگ inline؛ «تماشا کردم» دکمه‌ی گردِ .ui-btn
-    const act = (cls, action, title, icon, extra = '') => `<button type="button" class="act ${cls}${extra ? ' ' + extra : ''}" data-action="${action}" data-id="${item.id}" title="${title}" aria-label="${title}"><i class="fas fa-${icon}"></i></button>`;
+    const safeItemId = escapeHtml(String(item.id));
+    const act = (cls, action, title, icon, extra = '') => `<button type="button" class="act ${cls}${extra ? ' ' + extra : ''}" data-action="${action}" data-id="${safeItemId}" title="${title}" aria-label="${title}"><i class="fas fa-${icon}"></i></button>`;
     let actionsHtml = isCollectionItem
         ? act('act--danger', 'remove-from-collection', 'خارج کردن از لیست', 'minus-circle')   // داخل تب کالکشن: خارج کردن (Minus)
         : act('act--danger', 'delete', 'حذف', 'trash');                                      // سایر تب‌ها: انتقال به سطل آشغال
@@ -193,7 +198,7 @@ function renderItemCard(item, isWatchlist, isCollectionItem = false) {
         // 🆕 v4.4.0: دکمه‌ی افزودن/حذف از صف تماشا — فقط رو آیتم‌های هنوز-ندیده
         const inQueue = appSettings.watchQueue && appSettings.watchQueue.includes(item.id);
         actionsHtml = `
-            <button type="button" class="ui-btn ui-btn--success ui-btn--sm" data-action="mark-watched" data-id="${item.id}"><i class="fas fa-check"></i> تماشا کردم</button>
+            <button type="button" class="ui-btn ui-btn--success ui-btn--sm" data-action="mark-watched" data-id="${safeItemId}"><i class="fas fa-check"></i> تماشا کردم</button>
             ${act('act--primary act--queue', 'toggle-watch-queue', inQueue ? 'حذف از صف تماشا' : 'افزودن به صف تماشا', 'bookmark', inQueue ? 'is-active' : '')}
             ${commonActions} ${actionsHtml}
         `;
@@ -211,7 +216,7 @@ function renderItemCard(item, isWatchlist, isCollectionItem = false) {
         const seasonInfo = item.watchedTo ? `تا فصل ${escapeHtml(extractedNum)} دیده‌شده` : 'شروع نشده';
         statusText = `<span class="status-series"><i class="fas fa-tv"></i> ${seasonInfo}</span>`;
     } else {
-        const runtimeInfo = item.runtime ? `${item.runtime} دقیقه` : 'زمان نامشخص';
+        const runtimeInfo = item.runtime ? `${escapeHtml(String(item.runtime))} دقیقه` : 'زمان نامشخص';
         statusText = `<span class="status-movie"><i class="fas fa-clock"></i> ${runtimeInfo}</span>`;
     }
 
@@ -231,7 +236,7 @@ function renderItemCard(item, isWatchlist, isCollectionItem = false) {
     let bulkCheckboxHtml = '';
     if (isBulkMode) {
         const isChecked = selectedItems.has(item.id) ? 'checked' : '';
-        bulkCheckboxHtml = `<input type="checkbox" class="bulk-checkbox" data-action="bulk-select" data-id="${item.id}" ${isChecked}>`;
+        bulkCheckboxHtml = `<input type="checkbox" class="bulk-checkbox" data-action="bulk-select" data-id="${safeItemId}" ${isChecked}>`;
     }
 
     // ساخت نهایی کارت
@@ -2251,7 +2256,7 @@ window.refreshItemData = async (id) => {
             if (item.imdbID) {
                 const findRes = await fetch(`https://api.themoviedb.org/3/find/${item.imdbID}?api_key=${appSettings.tmdbApiKey}&external_source=imdb_id`);
                 // 🔧 v4.16.5 (باگ ۵): خطای HTTP (۴۰۱/۴۲۹/۵xx) دیگر «یافت نشد» حساب نمی‌شود
-                if (!findRes.ok) throw new Error(`TMDB find failed: HTTP ${findRes.status}`);
+                _assertTmdbResponseOk(findRes, 'جستجوی IMDb در TMDB');
                 const findData = await findRes.json();
                 
                 if (findData.movie_results && findData.movie_results.length > 0) tmdbId = findData.movie_results[0].id;
@@ -2260,7 +2265,7 @@ window.refreshItemData = async (id) => {
                 // اگر شناسه نداشتیم، بر اساس نام و سال می‌گردیم (هوشمندی دکتر آرشیو)
                 const searchRes = await fetch(`https://api.themoviedb.org/3/search/${searchType}?api_key=${appSettings.tmdbApiKey}&query=${encodeURIComponent(item.title)}&year=${item.year}`);
                 // 🔧 v4.16.5 (باگ ۵): خطای HTTP (۴۰۱/۴۲۹/۵xx) دیگر «یافت نشد» حساب نمی‌شود
-                if (!searchRes.ok) throw new Error(`TMDB search failed: HTTP ${searchRes.status}`);
+                _assertTmdbResponseOk(searchRes, 'جستجوی عنوان در TMDB');
                 const searchData = await searchRes.json();
                 if (searchData.results && searchData.results.length > 0) {
                     tmdbId = searchData.results[0].id;
@@ -2276,7 +2281,7 @@ window.refreshItemData = async (id) => {
 
             const detailRes = await fetch(`https://api.themoviedb.org/3/${searchType}/${tmdbId}?api_key=${appSettings.tmdbApiKey}&append_to_response=credits,external_ids`);
             // 🔧 v4.16.5 (باگ ۵): خطای HTTP (۴۰۱/۴۲۹/۵xx) دیگر «یافت نشد» حساب نمی‌شود
-            if (!detailRes.ok) throw new Error(`TMDB detail failed: HTTP ${detailRes.status}`);
+            _assertTmdbResponseOk(detailRes, 'دریافت جزئیات از TMDB');
             const data = await detailRes.json();
             
             if (appSettings.hybridMode && appSettings.apiKey) {
@@ -2377,7 +2382,7 @@ window.refreshItemData = async (id) => {
         return true;
 
         } catch (error) {
-            if (window.EB) window.EB.capture(error, `refreshItemData:${item?.title || id}`);
+            if (window.EB) window.EB.capture(error, `refreshItemData:${item?.id ?? id}`);
             await logUpdate(id, item?.title || 'نامشخص', item?.type || 'unknown', 'manual', 'failed', []);
             showToast('خطا در بروزرسانی: ' + error.message, { type: 'error' });
             return false;
@@ -2463,8 +2468,7 @@ window.performQuickCheck = (query, forceShow = false) => {
             // === اصلاح باگ نمایش عکس در جستجو ===
             let imgTag = '';
             if(m.posterUrl && m.posterUrl !== 'N/A') {
-                let localFileName = m.imdbID ? `${m.imdbID}.jpg` : `local_${m.id}.jpg`;
-                const localPath = `data/posters/${localFileName}`;
+                const localPath = escapeHtml(_localPosterPath(m));
                 // 🔧 Fix v1.9.3: sanitizeUrl + escapeHtml روی data-remote (مانیفیست اصل ۶ و ۵ امنیتی)
                 const safeRemoteQR = (m.posterUrl && m.posterUrl !== 'N/A') ? escapeHtml(sanitizeUrl(m.posterUrl)) : '';
                 imgTag = `<img src="${localPath}" ${safeRemoteQR ? `data-remote="${safeRemoteQR}"` : ''}
@@ -2475,10 +2479,10 @@ window.performQuickCheck = (query, forceShow = false) => {
             }
 
             return `
-                <div class="quick-result-item" data-action="preview-item" data-id="${m.id}">
+                <div class="quick-result-item" data-action="preview-item" data-id="${escapeHtml(String(m.id))}">
                     ${imgTag}
                     <div class="qr-info">
-                        <h4>${escapeHtml(m.title)} <span class="qr-year">(${m.year})</span></h4>
+                        <h4>${escapeHtml(m.title)} <span class="qr-year">(${escapeHtml(String(m.year))})</span></h4>
                         <div class="qr-status ${m.status === 'watched' ? 'qr-status--watched' : 'qr-status--wl'}">
                             <i class="fas ${m.status === 'watched' ? 'fa-check-circle' : 'fa-clock'}"></i> ${statusText} 
                         </div>
@@ -2584,8 +2588,7 @@ function checkAndRenderNewSeasons() {
             const safeUrlForAttr = escapeHtml(safeRemoteUrl);
             
             // ساخت آدرس لوکال
-            let localFileName = item.imdbID ? `${item.imdbID}.jpg` : `local_${item.id}.jpg`;
-            const localPath = `data/posters/${localFileName}`;
+            const localPath = escapeHtml(_localPosterPath(item));
 
             posterElement = `<img src="${localPath}" 
                                   data-remote="${safeUrlForAttr}"
@@ -2612,17 +2615,19 @@ function checkAndRenderNewSeasons() {
                 </div>
             </div>` : '';
 
-        const episodesLink = item.imdbID ? `https://www.imdb.com/title/${item.imdbID}/episodes` : '#';
+        const episodesLink = item.imdbID ? `https://www.imdb.com/title/${encodeURIComponent(String(item.imdbID))}/episodes` : '#';
 
         const div = document.createElement('div');
         div.className = 'new-season-card';
         div.id = `radar-card-${item.id}`;
+        const safeSeasonTotal = escapeHtml(String(item.apiTotalSeasons));
+        const safeRadarId = escapeHtml(String(item.id));
         div.innerHTML = `
             ${posterElement}
             <div class="ns-content">
                 <div class="ns-title" title="${escapeHtml(item.title)}">
                     ${escapeHtml(item.title)}
-                    <a href="${episodesLink}" target="_blank" rel="noopener" class="ns-link" title="لیست اپیزودها"><i class="fas fa-external-link-alt"></i></a>
+                    <a href="${escapeHtml(episodesLink)}" target="_blank" rel="noopener" class="ns-link" title="لیست اپیزودها"><i class="fas fa-external-link-alt"></i></a>
                 </div>
                 <div class="ns-meta-row">
                     ${myRatingHtml}
@@ -2631,13 +2636,13 @@ function checkAndRenderNewSeasons() {
                 <div class="ns-badge-container">
                     <span>فصل ${mySeason}</span>
                     <i class="fas fa-arrow-left ns-arrow"></i>
-                    <span class="highlight-season">فصل ${item.apiTotalSeasons}</span>
+                    <span class="highlight-season">فصل ${safeSeasonTotal}</span>
                 </div>
                 <div class="ns-actions">
-                    <button type="button" class="ui-btn ui-btn--danger ui-btn--sm ns-main" data-action="season-continue" data-id="${item.id}">
+                    <button type="button" class="ui-btn ui-btn--danger ui-btn--sm ns-main" data-action="season-continue" data-id="${safeRadarId}">
                         <i class="fas fa-play"></i> ادامه تماشا
                     </button>
-                    <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm ns-ignore" data-action="season-ignore" data-id="${item.id}" title="نادیده گرفتن" aria-label="نادیده گرفتن">
+                    <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm ns-ignore" data-action="season-ignore" data-id="${safeRadarId}" title="نادیده گرفتن" aria-label="نادیده گرفتن">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
@@ -2889,11 +2894,11 @@ window.pickRandomMovie = () => {
         const val = (v) => (v === undefined || v === null || v === 'N/A' || String(v).trim() === '') ? '' : String(v);
         let poster = '<div class="rp-poster rp-poster-empty"><i class="fas fa-film"></i></div>';
         if (val(randomItem.posterUrl)) {
-            const localFileName = randomItem.imdbID ? `${randomItem.imdbID}.jpg` : `local_${randomItem.id}.jpg`;
+            const localPath = escapeHtml(_localPosterPath(randomItem));
             // sanitizeUrl + escapeHtml روی data-remote (مانیفیست اصل ۶ و ۵ امنیتی)
             const safeRemoteRand = escapeHtml(sanitizeUrl(randomItem.posterUrl));
             poster = `<button type="button" class="rp-poster-btn" id="rpZoomBtn" title="نمایش بزرگ‌تر پوستر">
-                <img src="data/posters/${escapeHtml(localFileName)}" ${safeRemoteRand ? `data-remote="${safeRemoteRand}"` : ''} class="rp-poster" alt=""
+                <img src="${localPath}" ${safeRemoteRand ? `data-remote="${safeRemoteRand}"` : ''} class="rp-poster" alt=""
                      onerror="if(this.getAttribute('data-remote')) { this.src=this.getAttribute('data-remote'); this.removeAttribute('data-remote'); } else { this.src='data/posters/Without-Poster.jpg'; this.onerror=null; }">
                 <span class="rp-zoom-hint"><i class="fas fa-search-plus"></i></span>
             </button>`;
@@ -3074,9 +3079,10 @@ window.runDrArchive = async () => {
             div.className = 'health-issue-item';
             
             // تخصیص دکمه درست بر اساس نوع مشکل
+            const safeIssueId = escapeHtml(String(issue.id));
             const btnHtml = issue.action === 'refresh' 
-                ? `<button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-action="fix-health-issue" data-id="${issue.id}"><i class="fas fa-sync"></i> دریافت مجدد</button>`
-                : `<button type="button" class="ui-btn ui-btn--danger-outline ui-btn--sm" data-action="delete" data-id="${issue.id}"><i class="fas fa-trash"></i> حذف تکراری</button>`;
+                ? `<button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-action="fix-health-issue" data-id="${safeIssueId}"><i class="fas fa-sync"></i> دریافت مجدد</button>`
+                : `<button type="button" class="ui-btn ui-btn--danger-outline ui-btn--sm" data-action="delete" data-id="${safeIssueId}"><i class="fas fa-trash"></i> حذف تکراری</button>`;
 
             div.innerHTML = `
                 <span class="health-issue-text">${escapeHtml(issue.title)} <span class="issue-tag">${issue.msg}</span></span>
@@ -3193,8 +3199,7 @@ function renderWatchlistBests(watchlistItems) {
     list.innerHTML = '';
 
     bests.slice(0, 100).forEach(item => {
-        let localFileName = item.imdbID ? `${item.imdbID}.jpg` : `local_${item.id}.jpg`;
-        const localPath = `data/posters/${localFileName}`;
+        const localPath = escapeHtml(_localPosterPath(item));
 
         const div = document.createElement('div');
         div.className = 'new-season-card';
@@ -3214,7 +3219,7 @@ function renderWatchlistBests(watchlistItems) {
                 </div>
                 <div class="ns-actions">
                     <!-- 🔧 Fix#14: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹) -->
-                    <button type="button" class="ui-btn ui-btn--warn ui-btn--sm" data-action="preview-item" data-id="${item.id}">
+                    <button type="button" class="ui-btn ui-btn--warn ui-btn--sm" data-action="preview-item" data-id="${escapeHtml(String(item.id))}">
                         <i class="fas fa-eye"></i> مشاهده در لیست
                     </button>
                 </div>
@@ -3279,11 +3284,11 @@ function renderWatchQueue() {
     list.innerHTML = '';
 
     itemsInOrder.forEach((item, index) => {
-        let localFileName = item.imdbID ? `${item.imdbID}.jpg` : `local_${item.id}.jpg`;
-        const localPath = `data/posters/${localFileName}`;
+        const localPath = escapeHtml(_localPosterPath(item));
         // 🔧 همون sanitize/escape ای که renderWatchlistBests استفاده می‌کنه (مانیفیست اصل ۵ و ۶)
         const rawRemoteUrl = (item.posterUrl && item.posterUrl !== 'N/A') ? item.posterUrl : '';
         const safeRemoteUrl = rawRemoteUrl ? escapeHtml(sanitizeUrl(rawRemoteUrl)) : '';
+        const safeQueueId = escapeHtml(String(item.id));
 
         const div = document.createElement('div');
         div.className = 'new-season-card';
@@ -3302,13 +3307,13 @@ function renderWatchQueue() {
                         <i class="fas fa-star"></i> IMDb: ${escapeHtml(imdbRatingText(item))}
                     </div>
                     <div class="queue-actions">
-                        <button type="button" class="act act--sm" data-action="queue-pin-top" data-id="${item.id}" title="پین به بالا" aria-label="پین به بالا" ${index === 0 ? 'disabled' : ''}><i class="fas fa-angle-double-up"></i></button>
-                        <button type="button" class="act act--sm" data-action="queue-move-up" data-id="${item.id}" title="یکی بالا" aria-label="یکی بالا" ${index === 0 ? 'disabled' : ''}><i class="fas fa-angle-up"></i></button>
-                        <button type="button" class="act act--sm" data-action="queue-move-down" data-id="${item.id}" title="یکی پایین" aria-label="یکی پایین" ${index === itemsInOrder.length - 1 ? 'disabled' : ''}><i class="fas fa-angle-down"></i></button>
+                        <button type="button" class="act act--sm" data-action="queue-pin-top" data-id="${safeQueueId}" title="پین به بالا" aria-label="پین به بالا" ${index === 0 ? 'disabled' : ''}><i class="fas fa-angle-double-up"></i></button>
+                        <button type="button" class="act act--sm" data-action="queue-move-up" data-id="${safeQueueId}" title="یکی بالا" aria-label="یکی بالا" ${index === 0 ? 'disabled' : ''}><i class="fas fa-angle-up"></i></button>
+                        <button type="button" class="act act--sm" data-action="queue-move-down" data-id="${safeQueueId}" title="یکی پایین" aria-label="یکی پایین" ${index === itemsInOrder.length - 1 ? 'disabled' : ''}><i class="fas fa-angle-down"></i></button>
                     </div>
                 </div>
                 <div class="ns-actions">
-                    <button type="button" class="ui-btn ui-btn--warn ui-btn--sm" data-action="preview-item" data-id="${item.id}">
+                    <button type="button" class="ui-btn ui-btn--warn ui-btn--sm" data-action="preview-item" data-id="${safeQueueId}">
                         <i class="fas fa-eye"></i> مشاهده
                     </button>
                 </div>
@@ -3474,8 +3479,8 @@ function _trashCardHtml(item, retention) {
         ${whenHtml}
         <div class="tr-actions">
             <!-- 🔧 Fix#15: data-action delegation (مانیفیست اصل ۱۹) -->
-            <button type="button" class="ui-btn ui-btn--ghost" data-action="restore-trash" data-id="${item.id}" title="بازگردانی به آرشیو"><i class="fas fa-undo"></i> بازگردانی</button>
-            <button type="button" class="ui-btn ui-btn--danger-outline" data-action="delete-forever" data-id="${item.id}" title="حذف دائمی غیرقابل بازگشت"><i class="fas fa-fire"></i> حذف قطعی</button>
+            <button type="button" class="ui-btn ui-btn--ghost" data-action="restore-trash" data-id="${escapeHtml(String(item.id))}" title="بازگردانی به آرشیو"><i class="fas fa-undo"></i> بازگردانی</button>
+            <button type="button" class="ui-btn ui-btn--danger-outline" data-action="delete-forever" data-id="${escapeHtml(String(item.id))}" title="حذف دائمی غیرقابل بازگشت"><i class="fas fa-fire"></i> حذف قطعی</button>
         </div>
     </article>`;
 }
@@ -3651,6 +3656,7 @@ window.searchAndAddActor = async () => {
         if (nmMatch) {
             // جستجو از طریق IMDB ID بازیگر در TMDB
             const res = await fetch(`https://api.themoviedb.org/3/find/${nmMatch[0]}?api_key=${appSettings.tmdbApiKey}&external_source=imdb_id`);
+            _assertTmdbResponseOk(res, 'جستجوی IMDb بازیگر در TMDB');
             const data = await res.json();
             if (data.person_results && data.person_results.length > 0) {
                 candidates = data.person_results;
@@ -3658,6 +3664,7 @@ window.searchAndAddActor = async () => {
         } else {
             // جستجو بر اساس نام
             const res = await fetch(`https://api.themoviedb.org/3/search/person?api_key=${appSettings.tmdbApiKey}&query=${encodeURIComponent(rawVal)}&page=1`);
+            _assertTmdbResponseOk(res, 'جستجوی بازیگر در TMDB');
             const data = await res.json();
             candidates = (data.results || []).slice(0, 5);
         }
@@ -3673,7 +3680,8 @@ window.searchAndAddActor = async () => {
     } catch (err) {
         console.error('Actor search error:', err);
         if (window.EB) window.EB.capture(err, 'searchAndAddActor');
-        showToast('خطا در اتصال به TMDB. اتصال اینترنت را بررسی کنید.', { type: 'error' });
+        const detail = err && err.tmdbStatus ? err.message : 'اتصال اینترنت یا VPN را بررسی کنید.';
+        showToast(`خطا در جستجوی بازیگر در TMDB:\n${detail}`, { type: 'error' });
     } finally {
         unlockUI();
     }
@@ -3687,6 +3695,7 @@ function renderActorSearchResults(candidates) {
         const photoUrl = person.profile_path
             ? `https://image.tmdb.org/t/p/w92${person.profile_path}`
             : 'data/posters/Without-Poster.jpg';
+        const safePhotoUrl = escapeHtml(sanitizeUrl(photoUrl));
 
         const knownFor = (person.known_for || [])
             .map(k => k.title || k.name || '')
@@ -3697,13 +3706,13 @@ function renderActorSearchResults(candidates) {
         const div = document.createElement('div');
         div.className = 'actor-search-result-item';
         div.innerHTML = `
-            <img src="${photoUrl}" alt="${escapeHtml(person.name)}" 
+            <img src="${safePhotoUrl}" alt="${escapeHtml(person.name)}" 
                  onerror="this.src='data/posters/Without-Poster.jpg'; this.onerror=null;">
             <div class="actor-search-result-info">
                 <div class="actor-search-result-name">${escapeHtml(person.name)}</div>
                 ${knownFor ? `<div class="actor-search-result-known">معروف به: ${escapeHtml(knownFor)}</div>` : ''}
             </div>
-            <button class="ui-btn ui-btn--primary ui-btn--sm actor-confirm-btn" data-actor-id="${person.id}" data-actor-name="${escapeHtml(person.name)}">
+            <button class="ui-btn ui-btn--primary ui-btn--sm actor-confirm-btn" data-actor-id="${escapeHtml(String(person.id))}" data-actor-name="${escapeHtml(person.name)}">
                 <i class="fas fa-plus"></i> افزودن
             </button>
         `;
@@ -4062,7 +4071,7 @@ function renderActorCard(actor, libIndex) {
     // 🔧 Fix v1.9.5: استفاده از escapeHtml روی data-remote برای مطابقت با اصل ۶ مانیفیست
     const remotePhotoUrl = (actor.photoUrl && actor.photoUrl !== 'N/A') ? escapeHtml(sanitizeUrl(actor.photoUrl)) : '';
     const localActorFileName = actor.tmdbId ? `${actor.tmdbId}.jpg` : `local_actor_${actor.id}.jpg`;
-	const localActorPath = `data/actor-posters/profiles/${localActorFileName}`;
+    const localActorPath = escapeHtml(`data/actor-posters/profiles/${localActorFileName}`);
     const fallbackImage = 'data/posters/Without-Poster.jpg';
     
     const photoHtml = `<img class="actor-photo"
@@ -4111,12 +4120,12 @@ function renderActorCard(actor, libIndex) {
             statusClass = 'actor-film-watched';
             statusPin = `<span class="actor-film-pin pin-watched" title="تماشا شده"><i class="fas fa-check"></i></span>`;
             // 🔧 Fix: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹)
-            if (film.libraryItem) { clickPart = `data-action="preview-item" data-id="${film.libraryItem.id}"`; clickClass = ' actor-film-item--clickable'; }
+            if (film.libraryItem) { clickPart = `data-action="preview-item" data-id="${escapeHtml(String(film.libraryItem.id))}"`; clickClass = ' actor-film-item--clickable'; }
         } else if (film.libraryStatus === 'watchlist') {
             statusClass = 'actor-film-watchlist';
             statusPin = `<span class="actor-film-pin pin-watchlist" title="در لیست تماشا"><i class="fas fa-bookmark"></i></span>`;
             // 🔧 Fix: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹)
-            if (film.libraryItem) { clickPart = `data-action="preview-item" data-id="${film.libraryItem.id}"`; clickClass = ' actor-film-item--clickable'; }
+            if (film.libraryItem) { clickPart = `data-action="preview-item" data-id="${escapeHtml(String(film.libraryItem.id))}"`; clickClass = ' actor-film-item--clickable'; }
         } else {
             statusClass = 'actor-film-new';
             // 🆕 v4.6.1: برچسب «ندیده‌ام» حذف شد — کم‌رنگیِ کارت (actor-film-new) کافیه و برای صدها اثر شلوغی می‌ساخت
@@ -4124,7 +4133,7 @@ function renderActorCard(actor, libIndex) {
             // تا کاراکترهای خاص در عنوان فیلم JS را خراب نکنند (مانیفیست اصل ۱۹ و باگ‌شناسی #۳۸)
             addBtnHtml = `<button class="actor-film-add-btn js-add-film-btn"
                 data-film-title="${escapeHtml(film.title)}"
-                data-film-year="${film.year || 0}"
+                data-film-year="${escapeHtml(String(film.year || 0))}"
                 data-film-imdbid="${escapeHtml(film.imdbId || '')}"
                 data-film-type="${escapeHtml(film.mediaType || 'movie')}"
                 title="افزودن به لیست تماشا"><i class="fas fa-plus"></i></button>`;
@@ -4134,8 +4143,8 @@ function renderActorCard(actor, libIndex) {
             ? `<i class="fas fa-film actor-film-type-icon actor-film-type-icon--movie" title="فیلم"></i>`
             : `<i class="fas fa-tv actor-film-type-icon actor-film-type-icon--series" title="سریال"></i>`;
 
-        const imdbScore = film.voteAverage > 0
-            ? `<span class="actor-film-imdb"><i class="fab fa-imdb"></i> ${film.voteAverage.toFixed(1)}</span>`
+        const imdbScore = Number(film.voteAverage) > 0
+            ? `<span class="actor-film-imdb"><i class="fab fa-imdb"></i> ${escapeHtml(Number(film.voteAverage).toFixed(1))}</span>`
             : '';
 
         // لینک IMDB بدون درخواست اضافه — imdbId از combined_credits
@@ -4147,7 +4156,7 @@ function renderActorCard(actor, libIndex) {
         // data-action="preview-item" والدش نمی‌رسد (نیازی به stopPropagation دستی هم نیست،
         // ولی برای ایمنی بیشتر در همان case مرکزی هم اعمال می‌شود).
         const imdbLinkHtml = film.imdbId
-            ? `<a href="https://www.imdb.com/title/${film.imdbId}/" target="_blank" rel="noopener noreferrer"
+            ? `<a href="${escapeHtml(`https://www.imdb.com/title/${film.imdbId}/`)}" target="_blank" rel="noopener noreferrer"
                   class="actor-film-imdb-link" title="مشاهده در IMDB" data-action="noop" draggable="false">
                   <i class="fab fa-imdb"></i>
                </a>`
@@ -4157,7 +4166,8 @@ function renderActorCard(actor, libIndex) {
 
         // === اصلاح باگ ۳ برای پوسترهای فیلموگرافی بازیگر (پوشه مجزا) ===
         // 🔧 Fix v1.9.5: اعمال escapeHtml برای جلوگیری از XSS روی data-remote (مانیفیست اصل ۶)
-        const remoteFilmPoster = (film.posterPath && film.posterPath !== 'N/A') ? escapeHtml(sanitizeUrl(film.posterPath)) : '';
+        const rawRemoteFilmPoster = (film.posterPath && film.posterPath !== 'N/A') ? sanitizeUrl(film.posterPath) : '';
+        const remoteFilmPoster = rawRemoteFilmPoster ? escapeHtml(rawRemoteFilmPoster) : '';
         // 🔧 Fix (ناهماهنگی JS ↔ poster_app.py): وقتی film.tmdbId موجود نیست، poster_app.py
         // نام فایل را با هش MD5 عنوان می‌سازد (film_{hash}.jpg)، درحالی‌که این خط قبلاً
         // نام «local_film_undefined.jpg» می‌ساخت که هرگز با فایل واقعی روی دیسک یکی نمی‌شد
@@ -4165,9 +4175,9 @@ function renderActorCard(actor, libIndex) {
         // ندارد، در این حالت اصلاً تلاش برای پوستر لوکال نمی‌کنیم و مستقیم سراغ URL ریموت
         // می‌رویم؛ منطق «Universal Fallback Image» (اصل ۶ مانیفست) همچنان از data-remote
         // استفاده می‌کند، فقط بدون یک درخواست ۴۰۴ اضافه و بی‌فایده به مسیر لوکال.
-        const localFilmPath = film.tmdbId
+        const localFilmPath = escapeHtml(film.tmdbId
             ? `data/actor-posters/movie-posters/${film.tmdbId}.jpg`
-            : (remoteFilmPoster || fallbackImage);
+            : (rawRemoteFilmPoster || fallbackImage));
 
         const filmPosterHtml = `<img class="actor-film-poster"
                  src="${localFilmPath}"
@@ -4188,7 +4198,7 @@ function renderActorCard(actor, libIndex) {
                 <div class="actor-film-title" title="${escapeHtml(film.title)}">${escapeHtml(film.title)}</div>
                 <div class="actor-film-meta">
                     ${typeIcon}
-                    <span class="actor-film-year">${film.year || '---'}</span>
+                    <span class="actor-film-year">${escapeHtml(String(film.year || '---'))}</span>
                     ${imdbScore}
                 </div>
                 ${charText ? `<div class="actor-film-character" title="نقش: ${escapeHtml(film.character)}"><i class="fas fa-mask actor-film-mask"></i>${charText}</div>` : ''}
@@ -4198,7 +4208,7 @@ function renderActorCard(actor, libIndex) {
 
     // لینک IMDB پروفایل بازیگر — 🆕 v4.6.1: قبلاً نوار زردِ تمام‌عرض بود؛ حالا چیپِ کوچک زیر نام
     const imdbProfileLink = actor.imdbId
-        ? `<a href="https://www.imdb.com/name/${actor.imdbId}/" target="_blank" rel="noopener noreferrer"
+        ? `<a href="${escapeHtml(`https://www.imdb.com/name/${actor.imdbId}/`)}" target="_blank" rel="noopener noreferrer"
               class="imdb-badge-link" title="صفحه IMDB بازیگر" draggable="false">
               <i class="fab fa-imdb"></i> IMDB
            </a>`
@@ -4222,11 +4232,11 @@ function renderActorCard(actor, libIndex) {
                         <!-- 🔧 Fix#13: جایگزینی inline onclick با data-action delegation (مانیفیست اصل ۱۹ و باگ‌شناسی #۳۸) -->
                         <button type="button" class="act actor-action-btn"
                                 data-action="refresh-actor"
-                                data-id="${actor.id}"
+                                data-id="${escapeHtml(String(actor.id))}"
                                 title="بروزرسانی فیلموگرافی" aria-label="بروزرسانی فیلموگرافی"><i class="fas fa-sync-alt"></i></button>
                         <button type="button" class="act act--danger actor-action-btn"
                                 data-action="delete-actor"
-                                data-id="${actor.id}"
+                                data-id="${escapeHtml(String(actor.id))}"
                                 title="حذف از لیست" aria-label="حذف از لیست"><i class="fas fa-times"></i></button>
                     </div>
                 </div>
@@ -4335,7 +4345,7 @@ window.refreshActorData = async (actorId) => {
         return true;
 
     } catch (err) {
-        _reportWriteFailure(err, `refreshActorData:${actor?.name || actorId}`, 'خطا در بروزرسانی. دوباره تلاش کنید.');
+        _reportWriteFailure(err, `refreshActorData:${actorId}`, 'خطا در بروزرسانی. دوباره تلاش کنید.');
         return false;
     } finally {
         unlockUI();

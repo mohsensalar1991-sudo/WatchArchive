@@ -123,12 +123,13 @@ TOC -->
 
         // ── ۴. تشخیص خطاهای شبکه/آفلاین ────────────────────────
         function _isNetworkError(msg, src) {
-            if (!navigator.onLine) return true;
-            const msgLower = String(msg).toLowerCase();
+            const msgLower = String(msg || '').toLowerCase();
             return msgLower.includes('failed to fetch') ||
                    msgLower.includes('networkerror')   ||
                    msgLower.includes('load failed')    ||
+                   msgLower.includes('network request failed') ||
                    msgLower.includes('net::err')       ||
+                   /ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION/i.test(String(msg || '')) ||
                    (src && (src.includes('omdbapi') || src.includes('themoviedb')));
         }
 

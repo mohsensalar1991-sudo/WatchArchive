@@ -590,10 +590,22 @@ function emptyStateHtml(icon, title, hint = '', opts = {}) {
 }
 
 function sanitizeUrl(url) {
-    if (!url || url === 'N/A') return '';
-    const cleanUrl = url.trim();
-    if (cleanUrl.toLowerCase().startsWith('javascript:')) return '';
-    return cleanUrl;
+    if (url === null || url === undefined) return '';
+    const cleanUrl = String(url).trim();
+    if (!cleanUrl || cleanUrl === 'N/A') return '';
+    // مسیرهای محلی پوستر (نسبی، بدون پروتکل) باید همچنان کار کنند.
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanUrl) && !cleanUrl.startsWith('//')) {
+        return cleanUrl;
+    }
+    try {
+        const parsed = new URL(cleanUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'file:') {
+            return parsed.href;
+        }
+        return '';
+    } catch (e) {
+        return '';
+    }
 }
 
 // 🔧 v4.17.4 (نکتهٔ ۱۰ ممیزی): شرط چهارگانهٔ Zero Display Rule برای امتیاز IMDb — یک منبع حقیقت
@@ -1511,7 +1523,7 @@ window.handleTitleLiveCheck = debounce((val) => {
             const y = escapeHtml(String(m.year));
             const s = m.status === 'watched' ? 'دیده شده' : 'لیست تماشا';
             // 🔧 v4.16.9 (باگ ۱۰ — گزینهٔ الف): متن روشن که با کلیک، آیتم موجود برای بررسی در مودال ویرایش باز می‌شود
-            return `<div class="suggestion-item" data-action="suggestion-fill" data-id="${m.id}">
+            return `<div class="suggestion-item" data-action="suggestion-fill" data-id="${escapeHtml(String(m.id))}">
                         <span>${t} (${y})</span>
                         <span class="suggestion-match">${s} — برای بررسی باز شود</span>
                     </div>`;
@@ -1643,6 +1655,21 @@ async function fetchOmdbData() {
 }
 
 // === دریافت اطلاعات از TMDB (Toast توضیح‌دار + Hybrid شفاف + تشخیص هوشمند سال) ===
+function _tmdbHttpErrorMessage(res, action = 'درخواست TMDB') {
+    const status = Number(res && res.status) || 0;
+    if (status === 401 || status === 403) return `کلید TMDB معتبر نیست یا دسترسی رد شد (HTTP ${status}).`;
+    if (status === 429) return `سهمیهٔ درخواست‌های TMDB پر شده است (HTTP ${status}). کمی بعد دوباره تلاش کنید.`;
+    if (status >= 500) return `سرور TMDB موقتاً در دسترس نیست (HTTP ${status}). لطفاً بعداً دوباره تلاش کنید.`;
+    return status ? `${action} ناموفق بود (HTTP ${status}).` : `${action} ناموفق بود.`;
+}
+function _assertTmdbResponseOk(res, action = 'درخواست TMDB') {
+    if (!res || !res.ok) {
+        const err = new Error(_tmdbHttpErrorMessage(res, action));
+        err.tmdbStatus = Number(res && res.status) || 0;
+        throw err;
+    }
+    return res;
+}
 async function fetchTmdbData() {
     if (!appSettings.tmdbApiKey) {
         showToast('کلید TMDB تنظیم نشده است.\nبرای استفاده از TMDB، کلید API را در تنظیمات وارد کنید.', { type: 'warning' });
@@ -1684,7 +1711,10 @@ async function fetchTmdbData() {
     try {
         // مرحله ۱: یافتن آیتم
         if (ttMatch) {
-            const findRes = await fetch(`https://api.themoviedb.org/3/find/${ttMatch[0]}?api_key=${tmdbKey}&external_source=imdb_id`);
+            const findRes = _assertTmdbResponseOk(
+                await fetch(`https://api.themoviedb.org/3/find/${ttMatch[0]}?api_key=${tmdbKey}&external_source=imdb_id`),
+                'جستجوی کد IMDb در TMDB'
+            );
             const findData = await findRes.json();
 
             if (findData.movie_results?.length) {
@@ -1698,7 +1728,10 @@ async function fetchTmdbData() {
                 return;
             }
         } else {
-            const searchRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${tmdbKey}&query=${encodeURIComponent(rawQuery)}`);
+            const searchRes = _assertTmdbResponseOk(
+                await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${tmdbKey}&query=${encodeURIComponent(rawQuery)}`),
+                'جستجوی عنوان در TMDB'
+            );
             const searchData = await searchRes.json();
 
             if (searchData.results) {
@@ -1732,7 +1765,10 @@ async function fetchTmdbData() {
         }
 
         // مرحله ۲: دریافت جزئیات
-        const detailRes = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${tmdbKey}&append_to_response=credits,external_ids`);
+        const detailRes = _assertTmdbResponseOk(
+            await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${tmdbKey}&append_to_response=credits,external_ids`),
+            'دریافت جزئیات از TMDB'
+        );
         const detailData = await detailRes.json();
 
         // مرحله ۳: Hybrid Rating
@@ -1765,7 +1801,8 @@ async function fetchTmdbData() {
     } catch (error) {
         console.error(error);
         if (window.EB) window.EB.capture(error, 'fetchTmdbData');
-        showToast('خطای غیرمنتظره در ارتباط با TMDB.\nلطفاً اتصال اینترنت یا کلید API را بررسی کنید.', { type: 'error' });
+        const detail = error && error.tmdbStatus ? error.message : 'اتصال اینترنت یا VPN و کلید API را بررسی کنید.';
+        showToast(`خطا در ارتباط با TMDB:\n${detail}`, { type: 'error' });
     } finally {
         unlockUI();
     }
@@ -3029,7 +3066,7 @@ async function runBackgroundUpdate() {
 
             } catch (e) {
                 const kind = _classifyUpdateError(e);
-                if (window.EB) window.EB.capture(e, `runBackgroundUpdate:${candidate.title}`);
+                if (window.EB) window.EB.capture(e, `runBackgroundUpdate:${candidate.id}`);
                 if (kind === 'network' || kind === 'service') {
                     // 🔧 v4.9.0: مشکل از آیتم نیست ← سهمیه‌ی این تلاش برمی‌گردد، آیتم دست‌نخورده می‌ماند (به‌روز‌شده فرض نمی‌شود،
                     // جایش در صف حفظ می‌شود و دفعه‌ی بعد اول از همین‌ها شروع می‌شود) و ردیف قرمزِ تکراری ثبت نمی‌شود.
@@ -3040,7 +3077,7 @@ async function runBackgroundUpdate() {
                     if (netStreak >= 2) { abortReason = _updateFailReason(kind, e); break; }
                 } else {
                     netStreak = 0;
-                    console.error(`❌ Update failed for "${candidate.title}"`, e);
+                    console.error(`❌ Update failed for item #${candidate.id}`, e);
                     // آیتمی که خودش قابل‌بروزرسانی نیست: ۷ روز استراحت تا راه بقیه را نبندد (lastUpdated دست‌نخورده)
                     try {
                         // اعمال اتمیک روی RAM فقط بعد از موفقیت db.media.put (بند ۲۶ منشور)
@@ -3158,7 +3195,7 @@ try {
 } catch (e) {
     const kind = _classifyUpdateError(e);
     console.error('❌ Actor update failed:', e);
-    if (window.EB) window.EB.capture(e, `runActorBackgroundUpdate:${target.name}`);
+    if (window.EB) window.EB.capture(e, `runActorBackgroundUpdate:${target.id}`);
     const reason = _updateFailReason(kind, e);
     if (kind === 'network' || kind === 'service') {
         // 🔧 v4.9.0: مشکل از بازیگر نیست ← «سهمیه‌ی امروز» برگردانده می‌شود تا اولین اجرای بعدی (حتی امروز، بعد از وصل شدن VPN) دوباره از همین بازیگر شروع کند
@@ -3278,8 +3315,11 @@ function renderGenreCheckboxes(container, selectedGenres = []) {
     container.innerHTML = '';
     allGenres.forEach(genre => {
         const id = `${container.id}-${genre.replace(/\s/g, '_')}`;
+        const safeId = escapeHtml(id);
+        const safeGenre = escapeHtml(genre);
+        const safeLabel = escapeHtml(genreMap[genre] || genre);
         const isChecked = selectedGenres.includes(genre);
-        const html = `<div><input type="checkbox" id="${id}" name="genres" value="${genre}" ${isChecked ? 'checked' : ''}><label for="${id}">${genreMap[genre]}</label></div>`;
+        const html = `<div><input type="checkbox" id="${safeId}" name="genres" value="${safeGenre}" ${isChecked ? 'checked' : ''}><label for="${safeId}">${safeLabel}</label></div>`;
         container.insertAdjacentHTML('beforeend', html);
     });
 }

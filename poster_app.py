@@ -27,6 +27,7 @@ import queue
 import threading
 import re
 import hashlib
+import tempfile
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog
@@ -91,6 +92,61 @@ def _app_base_dir():
     if getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
+
+def _safe_filename_component(value, fallback="file"):
+    # نام‌های معتبر فعلی (tt123، شناسه عددی، md5 و ...) دست‌نخورده می‌مانند.
+    text = "" if value is None else str(value).strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        return text
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", text).strip("_")
+    return cleaned or fallback
+
+def _safe_output_path(directory, filename):
+    base = os.path.realpath(os.path.abspath(directory))
+    candidate = os.path.realpath(os.path.join(base, filename))
+    try:
+        common = os.path.commonpath([base, candidate])
+    except ValueError as exc:
+        raise ValueError("مسیر خروجی خارج از پوشهٔ مجاز است") from exc
+    if os.path.normcase(common) != os.path.normcase(base):
+        raise ValueError("مسیر خروجی خارج از پوشهٔ مجاز است")
+    return candidate
+
+def _atomic_write_bytes(file_path, data):
+    directory = os.path.dirname(os.path.abspath(file_path))
+    fd, tmp_path = tempfile.mkstemp(prefix=".watcharchive_", suffix=".tmp", dir=directory)
+    os.close(fd)
+    try:
+        with open(tmp_path, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, file_path)
+    except Exception:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+def _movie_poster_filename(item):
+    imdb_id = item.get('imdbID')
+    if imdb_id:
+        return f"{_safe_filename_component(imdb_id, 'movie')}.jpg"
+    return f"local_{_safe_filename_component(item.get('id'), 'movie')}.jpg"
+
+def _actor_profile_filename(actor):
+    tmdb_id = actor.get('tmdbId')
+    if tmdb_id:
+        return f"{_safe_filename_component(tmdb_id, 'actor')}.jpg"
+    return f"local_actor_{_safe_filename_component(actor.get('id'), 'actor')}.jpg"
+
+def _actor_film_filename(film):
+    film_tmdb = film.get('tmdbId')
+    if film_tmdb:
+        return f"{_safe_filename_component(film_tmdb, 'film')}.jpg"
+    title_hash = hashlib.md5(str(film.get('title') or '').encode('utf-8')).hexdigest()[:10]
+    return f"film_{title_hash}.jpg"
 
 class PosterDownloaderApp:
     def __init__(self, root):
@@ -740,12 +796,18 @@ class PosterDownloaderApp:
           - اگر حجم فایل (قبل یا بعد از تغییر عرض) بیشتر از max_size_bytes باشد، با کاهش
             تدریجی کیفیت JPEG (پله‌های quality_step واحدی، حداکثر تا min_quality) حجم را
             تا حد امکان پایین می‌آورد، بدون افت محسوس کیفیت بصری.
+          - فایل‌های PNG با همان فرمت PNG (و حفظ شفافیت) ذخیره می‌شوند.
+          - نوشتن روی فایل به‌صورت اتمیک است.
         خروجی: تاپل (status, حجم_قبل, حجم_بعد) — status یکی از 'changed' / 'skipped' / 'error'.
         """
         try:
             original_size = os.path.getsize(file_path)
+            is_png = os.path.splitext(file_path)[1].lower() == ".png"
             with Image.open(file_path) as im:
-                img = im.convert("RGB") if im.mode in ("RGBA", "P", "LA") else im.copy()
+                if is_png:
+                    img = im.copy()
+                else:
+                    img = im.convert("RGB") if im.mode in ("RGBA", "P", "LA") else im.copy()
 
             needs_resize = img.width > max_width
             if needs_resize:
@@ -757,18 +819,22 @@ class PosterDownloaderApp:
             if not needs_resize and original_size <= max_size_bytes:
                 return 'skipped', original_size, original_size
 
-            quality = start_quality
-            best_buffer = None
-            while quality >= min_quality:
+            if is_png:
                 buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=quality, optimize=True)
+                img.save(buf, format="PNG", optimize=True, compress_level=9)
                 best_buffer = buf
-                if buf.tell() <= max_size_bytes:
-                    break
-                quality -= quality_step
+            else:
+                quality = start_quality
+                best_buffer = None
+                while quality >= min_quality:
+                    buf = io.BytesIO()
+                    img.save(buf, format="JPEG", quality=quality, optimize=True)
+                    best_buffer = buf
+                    if buf.tell() <= max_size_bytes:
+                        break
+                    quality -= quality_step
 
-            with open(file_path, 'wb') as f:
-                f.write(best_buffer.getvalue())
+            _atomic_write_bytes(file_path, best_buffer.getvalue())
 
             new_size = os.path.getsize(file_path)
             return 'changed', original_size, new_size
@@ -911,10 +977,7 @@ class PosterDownloaderApp:
             if media_list:
                 expected_movies = {"Without-Poster.jpg", "without-poster.jpg"}
                 for item in media_list:
-                    imdb_id = item.get('imdbID')
-                    internal_id = item.get('id')
-                    filename = f"{imdb_id}.jpg" if imdb_id else f"local_{internal_id}.jpg"
-                    expected_movies.add(filename)
+                    expected_movies.add(_movie_poster_filename(item))
                 movie_orphans = self._list_orphan_files(movies_dir, expected_movies)
 
             # اگر بخش actors وجود ندارد، پوسترهای بازیگران حذف نشوند
@@ -922,19 +985,10 @@ class PosterDownloaderApp:
                 expected_profiles = set()
                 expected_actor_films = set()
                 for actor in actors_list:
-                    tmdb_id = actor.get('tmdbId')
-                    actor_id = actor.get('id')
-                    prof_filename = f"{tmdb_id}.jpg" if tmdb_id else f"local_actor_{actor_id}.jpg"
-                    expected_profiles.add(prof_filename)
+                    expected_profiles.add(_actor_profile_filename(actor))
 
                     for film in actor.get('filmography', []):
-                        film_tmdb = film.get('tmdbId')
-                        if film_tmdb:
-                            film_filename = f"{film_tmdb}.jpg"
-                        else:
-                            title_hash = hashlib.md5(film.get('title', '').encode('utf-8')).hexdigest()[:10]
-                            film_filename = f"film_{title_hash}.jpg"
-                        expected_actor_films.add(film_filename)
+                        expected_actor_films.add(_actor_film_filename(film))
                 profile_orphans = self._list_orphan_files(actor_profiles_dir, expected_profiles)
                 actor_film_orphans = self._list_orphan_files(actor_films_dir, expected_actor_films)
 
@@ -992,20 +1046,16 @@ class PosterDownloaderApp:
                 self._set_status(f"پردازش فیلم: {i+1}/{total_movies}")
 
                 raw_url = item.get('posterUrl')
-                imdb_id = item.get('imdbID')
-                internal_id = item.get('id')
                 title = item.get('title', 'Unknown')
                 if not raw_url or raw_url == 'N/A': stats['ms'] += 1; continue
 
-                opt_url = self.get_optimized_url(raw_url, "movie")
-                filename = f"{imdb_id}.jpg" if imdb_id else f"local_{internal_id}.jpg"
-                file_path = os.path.join(movies_dir, filename)
-                if self._is_valid_image_file(file_path): stats['ms'] += 1; continue
-
                 try:
+                    opt_url = self.get_optimized_url(raw_url, "movie")
+                    file_path = _safe_output_path(movies_dir, _movie_poster_filename(item))
+                    if self._is_valid_image_file(file_path): stats['ms'] += 1; continue
                     res = session.get(opt_url, timeout=15)
                     if res.status_code == 200 and self._is_image_response(res):
-                        with open(file_path, 'wb') as f: f.write(res.content)
+                        _atomic_write_bytes(file_path, res.content)
                         stats['md'] += 1; self.log(f"✅ {title}")
                     else:
                         stats['me'] += 1
@@ -1020,27 +1070,24 @@ class PosterDownloaderApp:
                 self._set_status(f"پردازش بازیگر: {i+1}/{total_actors}")
 
                 actor_name = actor.get('name', 'Unknown')
-                tmdb_id = actor.get('tmdbId')
-                actor_id = actor.get('id')
                 photo_url = actor.get('photoUrl')
 
                 # 👤 عکس پروفایل → profiles/
                 if opts['download_actor_photos'] and photo_url and photo_url != 'N/A':
-                    opt_url = self.get_optimized_url(photo_url, "actor_photo")
-                    filename = f"{tmdb_id}.jpg" if tmdb_id else f"local_actor_{actor_id}.jpg"
-                    file_path = os.path.join(actor_profiles_dir, filename)
-                    
-                    if self._is_valid_image_file(file_path): stats['as'] += 1
-                    else:
-                        try:
+                    try:
+                        opt_url = self.get_optimized_url(photo_url, "actor_photo")
+                        file_path = _safe_output_path(actor_profiles_dir, _actor_profile_filename(actor))
+
+                        if self._is_valid_image_file(file_path): stats['as'] += 1
+                        else:
                             res = session.get(opt_url, timeout=15)
                             if res.status_code == 200 and self._is_image_response(res):
-                                with open(file_path, 'wb') as f: f.write(res.content)
+                                _atomic_write_bytes(file_path, res.content)
                                 stats['ad'] += 1
                                 self.log("پروفایل ذخیره شد:", "success")
                                 self.log(actor_name, "success")
                             else: stats['ae'] += 1
-                        except Exception as e: stats['ae'] += 1
+                    except Exception as e: stats['ae'] += 1
                 else:
                     stats['as'] += 1
 
@@ -1049,23 +1096,16 @@ class PosterDownloaderApp:
                     filmography = actor.get('filmography', [])
                     if filmography:
                         for film in filmography:
-                            film_tmdb = film.get('tmdbId')
                             film_poster = film.get('posterPath')
                             if not film_poster or film_poster == 'N/A': stats['afs'] += 1; continue
 
-                            opt_url = self.get_optimized_url(film_poster, "actor_film")
-                            if film_tmdb:
-                                filename = f"{film_tmdb}.jpg"
-                            else:
-                                title_hash = hashlib.md5(film.get('title', '').encode('utf-8')).hexdigest()[:10]
-                                filename = f"film_{title_hash}.jpg"
-                            file_path = os.path.join(actor_films_dir, filename)
-                            if self._is_valid_image_file(file_path): stats['afs'] += 1; continue
-
                             try:
+                                opt_url = self.get_optimized_url(film_poster, "actor_film")
+                                file_path = _safe_output_path(actor_films_dir, _actor_film_filename(film))
+                                if self._is_valid_image_file(file_path): stats['afs'] += 1; continue
                                 res = session.get(opt_url, timeout=15)
                                 if res.status_code == 200 and self._is_image_response(res):
-                                    with open(file_path, 'wb') as f: f.write(res.content)
+                                    _atomic_write_bytes(file_path, res.content)
                                     stats['afd'] += 1
                                 else: stats['afe'] += 1
                             except Exception: stats['afe'] += 1
