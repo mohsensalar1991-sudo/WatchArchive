@@ -1284,6 +1284,29 @@ input:checked + .slider:before { transform: translateX(26px); }
 .app-loading-overlay .ui-lock-card { flex-direction: column; gap: 14px; padding: 28px 36px; }
 .app-loading-overlay .ui-lock-card i { font-size: 2.2rem; }
 
+/* --- v4.20.0: صفحهٔ تمام‌عرض قفل تک‌تب (تب دوم) --- */
+body.single-tab-locked { overflow: hidden; }
+body.single-tab-locked > *:not(.single-tab-screen) { visibility: hidden; }
+.single-tab-screen {
+    position: fixed; inset: 0; z-index: calc(var(--z-critical) + 1);
+    width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: var(--space-6); background: var(--bg-main); color: var(--text-main);
+    direction: rtl; visibility: visible;
+}
+.single-tab-card {
+    width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center;
+    gap: var(--space-4); padding: 40px 32px; text-align: center;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-xl);
+}
+.single-tab-icon {
+    width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;
+    border-radius: var(--radius-lg); background: var(--primary-muted); color: var(--primary);
+    font-size: 1.6rem;
+}
+.single-tab-title { color: var(--text-main); font-size: var(--font-size-lg); font-weight: bold; }
+.single-tab-message { margin: 0; color: var(--text-muted); font-size: var(--font-size-base-alt); line-height: 1.9; }
+
 /* --- پایه‌ی مودال‌ها --- */
 .modal { display: none; position: fixed; z-index: var(--z-modal); left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.7); padding-top: 60px; backdrop-filter: blur(3px); }
 .modal-content { --tone: var(--primary); --tone-bg: var(--primary-muted); position: relative; width: calc(100% - 32px); max-width: 560px; margin: 6vh auto; padding: 0; overflow: hidden; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); animation: overlay-pop-in var(--transition-slow) var(--ease-spring); }

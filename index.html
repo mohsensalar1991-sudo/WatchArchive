@@ -57,6 +57,10 @@ TOC -->
 
         const EB_STORAGE_KEY = 'archiveErrorBoundaryLogs';
         const EB_MAX_LOGS    = 200;
+        // تا وقتی قفل تک‌تب فعال/مشخص شود و EB.init() در تب فعال صدا زده شود،
+        // هیچ خواندن/نوشتنی در localStorage انجام نمی‌شود؛ خطاهای اولیه در حافظه می‌مانند.
+        const _pendingRecords = [];
+        let _ebInitialized = false;
 
         // ── ۱. توابع پایه ذخیره‌سازی ──────────────────────────────
         function _loadLogs() {
@@ -81,8 +85,6 @@ TOC -->
 
         // ── ۲. تابع اصلی ثبت خطا ───────────────────────────────
         function _record(entry) {
-            const logs = _loadLogs();
-
             // ساخت رکورد کامل
             const record = {
                 id       : Date.now() + '_' + Math.random().toString(36).slice(2, 7),
@@ -100,6 +102,13 @@ TOC -->
                 isNetwork: !!entry.isNetwork
             };
 
+            if (!_ebInitialized) {
+                _pendingRecords.push(record);
+                if (_pendingRecords.length > EB_MAX_LOGS) _pendingRecords.splice(0, _pendingRecords.length - EB_MAX_LOGS);
+                return;
+            }
+
+            const logs = _loadLogs();
             // محدودیت ۲۰۰ رکورد — قدیمی‌ترین حذف می‌شود
             logs.push(record);
             if (logs.length > EB_MAX_LOGS) logs.splice(0, logs.length - EB_MAX_LOGS);
@@ -260,22 +269,31 @@ TOC -->
             },
 
             getLogs: function() {
-                return _loadLogs();
+                return _ebInitialized ? _loadLogs() : _pendingRecords.slice();
             },
 
             clearLogs: function() {
-                localStorage.removeItem(EB_STORAGE_KEY);
+                if (_ebInitialized) localStorage.removeItem(EB_STORAGE_KEY);
+                _pendingRecords.length = 0;
                 _updateBadge(0);
             },
 
             getCount: function() {
-                return _loadLogs().length;
+                return _ebInitialized ? _loadLogs().length : _pendingRecords.length;
             },
 
             // فراخوانی در DOMContentLoaded برای sync اولیه badge
             init: function() {
+                if (_ebInitialized) return;
+                _ebInitialized = true;
+                const logs = _loadLogs();
+                let changed = false;
+                if (_pendingRecords.length) {
+                    logs.push(..._pendingRecords);
+                    _pendingRecords.length = 0;
+                    changed = true;
+                }
                 // 🔧 v4.9.0: لاگ‌های قدیمیِ ثبت دستی (بدون طبقه‌بندی) یک‌بار برچسب «شبکه» می‌گیرند؛ شمارنده فقط خطاهای واقعی را می‌شمارد
-                const logs = _loadLogs(); let changed = false;
                 logs.forEach(l => { if (!l.isNetwork && _isNetMsg(l.message)) { l.isNetwork = true; changed = true; } });
                 if (changed) _saveLogs(logs);
                 const count = logs.filter(l => !l.isNetwork).length;
@@ -283,7 +301,7 @@ TOC -->
             }
         };
 
-        console.log('[EB] Error Boundary initialized. Existing logs:', _loadLogs().length);
+        console.log('[EB] Error Boundary ready.');
     })();
     </script>
 

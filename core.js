@@ -78,6 +78,116 @@ const DEFAULT_SETTINGS = {
     watchQueue: [] // 🆕 v4.4.0: صف تماشا — آرایه‌ی شناسه‌ی آیتم‌ها، ترتیب آرایه = اولویت (اولی = بالاترین)
 };
 
+// === قفل تک‌تب (Single-tab lock) — v4.20.0 ===
+// قفل پیش از هر خواندن/نوشتن Dexie یا localStorage گرفته می‌شود؛ تا وقتی نتیجهٔ
+// قفل معلوم نشده، هیچ‌کدام از توابع راه‌اندازی به DB یا localStorage دست نمی‌زنند.
+const SINGLE_TAB_LOCK_NAME = 'watcharchive-single-tab';
+const SINGLE_TAB_BLOCKED_MESSAGE = 'آرشیو در تب دیگری باز است. آن تب را ببند تا اینجا فعال شود.';
+let _singleTabLockState = 'pending'; // 'pending' | 'active' | 'blocked'
+let _singleTabReadyPromise = null;
+let _singleTabBlockedScreenShown = false;
+let _singleTabBlockersBound = false;
+
+async function acquireSingleTabLock() {
+    if (typeof navigator === 'undefined' || !navigator.locks) return true;
+    return new Promise(resolve => {
+        navigator.locks.request(SINGLE_TAB_LOCK_NAME, { ifAvailable: true }, lock => {
+            resolve(!!lock);
+            if (lock) return new Promise(() => {}); // تا بسته‌شدن تب نگه داشته شود
+        }).catch(() => resolve(true));
+    });
+}
+
+function waitForLockThenReload() {
+    if (typeof navigator === 'undefined' || !navigator.locks) {
+        if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
+        return;
+    }
+    navigator.locks.request(SINGLE_TAB_LOCK_NAME, () => {
+        if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
+    });
+}
+
+function _isSingleTabActive() { return _singleTabLockState === 'active'; }
+function _isSingleTabBlocked() { return _singleTabLockState === 'blocked'; }
+
+function _bindSingleTabEventBlockers() {
+    if (_singleTabBlockersBound || typeof document === 'undefined' || !document.addEventListener) return;
+    _singleTabBlockersBound = true;
+    const blockedEvents = [
+        'keydown', 'keypress', 'keyup', 'click', 'dblclick', 'mousedown', 'mouseup',
+        'pointerdown', 'pointerup', 'touchstart', 'touchend', 'submit', 'input', 'change',
+        'beforeinput', 'dragover', 'dragenter', 'dragleave', 'drop', 'dragstart', 'contextmenu'
+    ];
+    blockedEvents.forEach(type => {
+        document.addEventListener(type, (e) => {
+            if (!_isSingleTabBlocked()) return;
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            if (e && typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        }, true);
+    });
+}
+
+function _showSingleTabBlockedScreen() {
+    if (_singleTabBlockedScreenShown) return;
+    const render = () => {
+        if (!document.body || _singleTabBlockedScreenShown) return;
+        _singleTabBlockedScreenShown = true;
+        const screen = document.createElement('div');
+        screen.id = 'singleTabBlockedScreen';
+        screen.className = 'single-tab-screen';
+        screen.setAttribute('role', 'dialog');
+        screen.setAttribute('aria-modal', 'true');
+        screen.setAttribute('aria-label', 'آرشیو در تب دیگری باز است');
+        screen.innerHTML = '<div class="single-tab-card">'
+            + '<span class="single-tab-icon"><i class="fas fa-window-restore"></i></span>'
+            + '<div class="single-tab-title">WatchArchive</div>'
+            + '<p class="single-tab-message">' + SINGLE_TAB_BLOCKED_MESSAGE + '</p>'
+            + '</div>';
+        document.body.appendChild(screen);
+        document.body.classList.add('single-tab-locked');
+        if (document.documentElement) document.documentElement.classList.add('single-tab-locked');
+    };
+    if (document.body) render();
+    else if (document.addEventListener) document.addEventListener('DOMContentLoaded', render, { once: true });
+    _bindSingleTabEventBlockers();
+}
+
+function _whenSingleTabReady() {
+    if (!_singleTabReadyPromise) {
+        if (typeof navigator === 'undefined' || !navigator.locks) {
+            _singleTabLockState = 'active';
+            _singleTabReadyPromise = Promise.resolve(true);
+            return _singleTabReadyPromise;
+        }
+        _singleTabReadyPromise = acquireSingleTabLock().then(acquired => {
+            _singleTabLockState = acquired ? 'active' : 'blocked';
+            if (!acquired) {
+                _showSingleTabBlockedScreen();
+                waitForLockThenReload();
+            }
+            return acquired;
+        }).catch(() => {
+            _singleTabLockState = 'active';
+            return true;
+        });
+    }
+    return _singleTabReadyPromise;
+}
+
+window.WatchArchiveSingleTab = {
+    lockName: SINGLE_TAB_LOCK_NAME,
+    message: SINGLE_TAB_BLOCKED_MESSAGE,
+    isActive: _isSingleTabActive,
+    isBlocked: _isSingleTabBlocked,
+    whenReady: _whenSingleTabReady,
+    acquireSingleTabLock,
+    waitForLockThenReload
+};
+
+_whenSingleTabReady();
+
 // تعریف دیتابیس (زنجیره‌ای و ایمن)
 const db = new Dexie(DB_NAME);
 db.version(1).stores({
@@ -322,6 +432,7 @@ async function logUpdate(mediaId, title, type, method, status, fieldsUpdated = [
 
 // بارگذاری اولیه لاگ‌ها از دیتابیس به RAM — «همیشه نگه‌دار» یعنی بدون سقف تعداد
 async function loadUpdateLogs() {
+    if (!(await _whenSingleTabReady())) return;
     updateLogsCache = await db.updateLogs.orderBy('timestamp').reverse().toArray();
 }
 
@@ -426,6 +537,7 @@ function showCustomPrompt(message, title = 'ورود اطلاعات') {
 // و قبل از لود این فایل فعال هستند. اینجا فقط badge را sync می‌کنیم.
 // این تابع بعد از DOMContentLoaded صدا زده می‌شود.
 function _initErrorBoundary() {
+    if (!_isSingleTabActive()) return;
     if (window.EB && typeof window.EB.init === 'function') {
         window.EB.init();
     }
@@ -697,6 +809,8 @@ async function _persistActorPut(updated, context, errorMessage = '') {
 // ===== 12. شروع برنامه و رویدادهای سراسری (Init & global events) =====
 // === شروع برنامه ===
 document.addEventListener('DOMContentLoaded', async () => {
+    // قفل تک‌تب باید پیش از هر خواندن/نوشتن DB یا localStorage گرفته شود.
+    if (!(await _whenSingleTabReady())) return;
     loadSettings(); // ابتدا از localStorage (سریع — برای جلوگیری از flash)
     syncAppVersionToHeader();
 
@@ -899,6 +1013,7 @@ function _applyAppearanceClasses() {
 }
 
 function loadSettings() {
+    if (!_isSingleTabActive()) return;
     const saved = localStorage.getItem('mediaArchiveSettings');
     if (saved) {
         // 🔧 Fix v1.9.3: JSON.parse بدون try-catch — اگر localStorage خراب باشد
@@ -1017,6 +1132,7 @@ function _cloneSettings(settings) {
 
 // ذخیره تنظیمات از Dexie (برای بازیابی بعد از ریست مرورگر)
 async function loadSettingsFromDB() {
+    if (!(await _whenSingleTabReady())) return false;
     try {
         const row = await db.settings.get('appSettings');
         if (!row || !row.value) return false;
@@ -1251,15 +1367,18 @@ function updateHealthStats() {
 // ===== 14. مدیریت دیتابیس (Database management) =====
 // === مدیریت دیتابیس ===
 async function loadData() {
+    if (!(await _whenSingleTabReady())) return;
     mediaLibrary = await db.media.toArray();
     sortLibrary(); 
 }
 
 async function loadCollectionsData() {
+    if (!(await _whenSingleTabReady())) return;
     collectionsLibrary = await db.collections.toArray();
 }
 
 async function loadActorsData() {
+    if (!(await _whenSingleTabReady())) return;
     actorsLibrary = await db.actors.toArray();
     // 🔧 Fix: Normalize gender برای بازیگران قدیمی که gender ندارند
     // TMDB: 1=زن، 2=مرد، 0=نامشخص — اما اگر gender string باشد مستقیم استفاده می‌شود
@@ -1986,6 +2105,7 @@ function mapGenres(apiGenres) {
 const form = document.getElementById('entryForm');
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (window.WatchArchiveSingleTab && !window.WatchArchiveSingleTab.isActive()) return;
     const type = document.querySelector('input[name="type"]:checked').value;
     const status = document.querySelector('input[name="status"]:checked').value;
     const title = document.getElementById('title').value.trim();
@@ -3036,6 +3156,7 @@ function _isCoolingDown(entity, field) {
 let _bgUpdateRunning = false;
 
 async function runBackgroundUpdate() {
+    if (!(await _whenSingleTabReady())) return true;
     // ── Guard: اگر نمونه دیگری در حال اجراست، خروج فوری ──
     if (_bgUpdateRunning) {
         console.log('[BGUpdate] Already running — skipped to prevent parallel execution.');
@@ -3301,6 +3422,7 @@ async function fetchActorFullData(tmdbId, { strict = false, delayMs = ACTOR_POLI
 }
 
 async function runActorBackgroundUpdate() {
+if (!(await _whenSingleTabReady())) return true;
 if (_bgActorUpdateRunning) {
 console.log('[ActorUpdate] Already running — skipped.');
 return true;
@@ -3667,6 +3789,7 @@ function countTrashOlderThan(days) {
     return mediaLibrary.filter(i => i.isTrashed && i.deletedAt && i.deletedAt < cutoff).length;
 }
 async function cleanupTrash() {
+    if (!(await _whenSingleTabReady())) return 0;
     const keep = _trashRetentionMs();
     if (keep === 0) return 0;
     const now = Date.now();
@@ -3693,6 +3816,7 @@ async function cleanupTrash() {
 
 // 🆕 v4.8.0: نگهداری گزارش‌های بروزرسانی (logRetentionDays) — گزارش‌های قدیمی‌تر پاک می‌شن. 0 = همه نگه داشته می‌شه.
 async function pruneUpdateLogs() {
+    if (!(await _whenSingleTabReady())) return 0;
     const days = parseInt(appSettings.logRetentionDays) || 0;
     if (!days) return 0;
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();

@@ -105,6 +105,7 @@ function makeEl() {
 
 function makeDocument() {
   const els = new Map();
+  const listeners = new Map();
   return {
     getElementById(id) {
       if (!els.has(id)) els.set(id, makeEl());
@@ -121,7 +122,14 @@ function makeDocument() {
     querySelectorAll() { return []; },
     createElement() { return makeEl(); },
     createDocumentFragment() { return makeEl(); },
-    addEventListener() {},
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    _dispatch(type, event = {}) {
+      (listeners.get(type) || []).slice().forEach(fn => fn(event));
+    },
+    _listeners: listeners,
     body: makeEl(),
     documentElement: makeEl()
   };
@@ -241,7 +249,8 @@ const sandbox = {
   URL: TestURL,
   Blob: class FakeBlob { constructor() {} },
   alert: () => {}, confirm: () => true, prompt: () => null,
-  addEventListener: () => {}
+  addEventListener: () => {},
+  location: { reload: () => {}, hash: '', pathname: '/', origin: 'http://localhost' }
 };
 sandbox.window = sandbox;
 
@@ -607,6 +616,203 @@ async function testWatchQueueOldBackupMergeUntouched() {
   if (qs.ids.length !== 2) throw new Error(`ادغام بک‌آپ قدیمی: باید ۲ آیتم باشد — الان ${qs.ids.length}`);
   if (JSON.stringify(qs.queue) !== JSON.stringify([a])) {
     throw new Error(`ادغام بک‌آپ قدیمی (بدون watchQueue): صف فعلی نباید دست بخورد — الان ${JSON.stringify(qs.queue)} (باگ ۱۴)`);
+  }
+}
+
+async function testSingleTabLockBehavior() {
+  const html = readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const ebMatch = html.match(/<!-- ===== 2\.[\s\S]*?<script>([\s\S]*?)<\/script>/);
+  if (!ebMatch) throw new Error('اسکریپت inline موتور Error Boundary پیدا نشد');
+
+  // ۱) اسکریپت inline در index.html و EB.capture پیش از init نباید localStorage را لمس کنند.
+  const ebOps = [];
+  const ebDoc = makeDocument();
+  const ebCtx = vm.createContext({
+    console: { log() {}, warn() {}, error() {}, table() {} },
+    document: ebDoc,
+    localStorage: {
+      getItem: (k) => { ebOps.push(['get', k]); return null; },
+      setItem: (k) => { ebOps.push(['set', k]); },
+      removeItem: (k) => { ebOps.push(['remove', k]); }
+    },
+    navigator: { onLine: true },
+    location: { hash: '', pathname: '/' },
+    setTimeout, clearTimeout, JSON, Date, Math, WeakSet, Error, String
+  });
+  ebCtx.window = ebCtx;
+  ebCtx.window.addEventListener = () => {};
+  vm.runInContext(ebMatch[1], ebCtx, { filename: 'index-inline-eb.js' });
+  if (ebOps.length !== 0) {
+    throw new Error(`اسکریپت inline موتور خطا نباید پیش از قفل به localStorage دست بزند — ${JSON.stringify(ebOps)}`);
+  }
+  vm.runInContext("window.EB.capture(new Error('pre-lock'), 'test')", ebCtx);
+  if (ebOps.length !== 0) {
+    throw new Error(`EB.capture پیش از init نباید localStorage را لمس کند — ${JSON.stringify(ebOps)}`);
+  }
+  vm.runInContext('window.EB.init()', ebCtx);
+  if (!ebOps.some(op => op[0] === 'set' && op[1] === 'archiveErrorBoundaryLogs')) {
+    throw new Error('EB.init پس از فعال شدن تب باید لاگ‌های معلق را در localStorage ذخیره کند');
+  }
+
+  const createLocksMock = () => {
+    let held = false;
+    const queued = [];
+    const makeLock = () => ({ name: 'watcharchive-single-tab', mode: 'exclusive' });
+    return {
+      hold() { held = true; },
+      release() {
+        const next = queued.shift();
+        if (next) next();
+        else held = false;
+      },
+      locks: {
+        request(name, optionsOrCb, maybeCb) {
+          const options = (typeof optionsOrCb === 'object' && optionsOrCb !== null) ? optionsOrCb : null;
+          const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
+          if (options && options.ifAvailable) {
+            if (held) return Promise.resolve().then(() => cb(null));
+            held = true;
+            return Promise.resolve().then(() => cb(makeLock()));
+          }
+          if (!held) {
+            held = true;
+            return Promise.resolve().then(() => cb(makeLock()));
+          }
+          return new Promise((resolve, reject) => {
+            queued.push(() => {
+              Promise.resolve().then(() => cb(makeLock())).then(resolve, reject);
+            });
+          });
+        }
+      }
+    };
+  };
+
+  const createTab = (locks, storageLog) => {
+    const doc = makeDocument();
+    const dbCalls = [];
+    const table = (name) => ({
+      toArray: async () => { dbCalls.push(name + '.toArray'); return []; },
+      get: async () => { dbCalls.push(name + '.get'); return undefined; },
+      add: async () => { dbCalls.push(name + '.add'); return 1; },
+      put: async () => { dbCalls.push(name + '.put'); },
+      delete: async () => { dbCalls.push(name + '.delete'); },
+      clear: async () => { dbCalls.push(name + '.clear'); },
+      bulkDelete: async () => { dbCalls.push(name + '.bulkDelete'); },
+      bulkPut: async () => { dbCalls.push(name + '.bulkPut'); },
+      where: () => ({ below: () => ({ delete: async () => { dbCalls.push(name + '.deleteWhere'); return 0; } }) }),
+      orderBy: () => ({ reverse: () => ({ toArray: async () => { dbCalls.push(name + '.toArray'); return []; } }) })
+    });
+    const fakeDb = {
+      version() { return fakeDb; },
+      stores() { return fakeDb; },
+      media: table('media'), collections: table('collections'), actors: table('actors'),
+      updateLogs: table('updateLogs'), settings: table('settings'),
+      transaction: async (...args) => { dbCalls.push('transaction'); return args[args.length - 1](); }
+    };
+    const data = new Map();
+    const storage = {
+      getItem: (k) => { storageLog.push(['get', k]); return data.has(k) ? data.get(k) : null; },
+      setItem: (k, v) => { storageLog.push(['set', k]); data.set(k, String(v)); },
+      removeItem: (k) => { storageLog.push(['remove', k]); data.delete(k); }
+    };
+    let reloads = 0, alerts = 0, confirms = 0;
+    const tab = {
+      console: { log() {}, warn() {}, error() {}, table() {} },
+      setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, Intl,
+      document: doc,
+      localStorage: storage,
+      navigator: { onLine: true, userAgent: 'test', locks },
+      Dexie: function FakeDexie() { return fakeDb; },
+      fetch: async () => { throw new Error('fetch not expected'); },
+      URL: TestURL,
+      Blob: class FakeBlob { constructor() {} },
+      alert: () => { alerts++; }, confirm: () => { confirms++; return true; }, prompt: () => null,
+      addEventListener: () => {},
+      location: { reload: () => { reloads++; }, hash: '', pathname: '/' }
+    };
+    tab.window = tab;
+    const context = vm.createContext(tab);
+    vm.runInContext(coreSrc, context, { filename: 'core.js' });
+    return {
+      tab, context, doc, dbCalls, storageLog,
+      get reloads() { return reloads; },
+      get alerts() { return alerts; },
+      get confirms() { return confirms; }
+    };
+  };
+
+  // ۲) تب دوم (قفل در اختیار تب اول): صفحهٔ مسدودکننده، صفر نوشتن/خواندن DB و localStorage.
+  const locks = createLocksMock();
+  locks.hold();
+  const storageLog = [];
+  const second = createTab(locks, storageLog);
+  await new Promise(r => setTimeout(r, 0));
+  if (!second.tab.WatchArchiveSingleTab || !second.tab.WatchArchiveSingleTab.isBlocked()) {
+    throw new Error('تب دوم باید پس از رد شدن قفل در حالت blocked باشد');
+  }
+  const screen = second.doc.body.children.find(c => c.id === 'singleTabBlockedScreen');
+  if (!screen) throw new Error('صفحهٔ تمام‌عرض تب دوم نمایش داده نشد');
+  if (!screen.innerHTML.includes('آرشیو در تب دیگری باز است. آن تب را ببند تا اینجا فعال شود.')) {
+    throw new Error(`متن صفحهٔ تب دوم نادرست است — ${screen.innerHTML}`);
+  }
+  if (/<button/i.test(screen.innerHTML)) throw new Error('صفحهٔ تب دوم نباید دکمهٔ دور زدن قفل داشته باشد');
+  if (second.alerts !== 0 || second.confirms !== 0) throw new Error('تب دوم نباید alert/confirm نشان دهد');
+
+  second.doc._dispatch('DOMContentLoaded', {});
+  await new Promise(r => setTimeout(r, 0));
+  if (second.dbCalls.length !== 0) {
+    throw new Error(`تب دوم نباید به DB دست بزند — ${JSON.stringify(second.dbCalls)}`);
+  }
+  if (storageLog.length !== 0) {
+    throw new Error(`تب دوم نباید در localStorage چیزی بخواند/بنویسد — ${JSON.stringify(storageLog)}`);
+  }
+
+  const keyEvent = {
+    key: 'Escape', prevented: false, stopped: false,
+    preventDefault() { this.prevented = true; },
+    stopPropagation() { this.stopped = true; },
+    stopImmediatePropagation() { this.stopped = true; }
+  };
+  second.doc._dispatch('keydown', keyEvent);
+  if (!keyEvent.prevented || !keyEvent.stopped) throw new Error('میان‌برهای کیبورد در تب دوم باید مسدود شوند');
+  for (const type of ['click', 'drop', 'submit']) {
+    const event = {
+      prevented: false, stopped: false,
+      preventDefault() { this.prevented = true; },
+      stopPropagation() { this.stopped = true; },
+      stopImmediatePropagation() { this.stopped = true; }
+    };
+    second.doc._dispatch(type, event);
+    if (!event.prevented || !event.stopped) throw new Error(`رویداد ${type} در تب دوم باید مسدود شود`);
+  }
+
+  locks.release();
+  await new Promise(r => setTimeout(r, 0));
+  if (second.reloads !== 1) throw new Error(`پس از آزاد شدن قفل، تب دوم باید reload شود — reloads=${second.reloads}`);
+
+  // ۳) تب اصلی با قفل آزاد: بدون پیام مسدودی.
+  const freeLocks = createLocksMock();
+  const activeStorageLog = [];
+  const active = createTab(freeLocks, activeStorageLog);
+  await new Promise(r => setTimeout(r, 0));
+  if (!active.tab.WatchArchiveSingleTab || !active.tab.WatchArchiveSingleTab.isActive()) {
+    throw new Error('تب اصلی باید قفل را بگیرد و active باشد');
+  }
+  if (active.doc.body.children.some(c => c.id === 'singleTabBlockedScreen')) {
+    throw new Error('رفرش تب اصلی بدون تب منتظر نباید پیام مسدودی نشان دهد');
+  }
+  if (active.storageLog.length !== 0 || active.dbCalls.length !== 0) {
+    throw new Error('پیش از DOMContentLoaded در تب اصلی نباید DB/localStorage لمس شود');
+  }
+
+  const ui = readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  if (!ui.includes('WatchArchiveSingleTab') || !ui.includes('document.addEventListener(\'keydown\'')) {
+    throw new Error('ui.js: هندلرهای سراسری باید وضعیت قفل تک‌تب را بررسی کنند');
+  }
+  for (const needle of ['.single-tab-screen', 'position: fixed; inset: 0', 'height: 100vh']) {
+    if (!css.includes(needle)) throw new Error(`style.css: استایل صفحهٔ تک‌تب ناقص است — ${needle}`);
   }
 }
 
@@ -2596,6 +2802,7 @@ async function testClearAllDataTwoModesAndRollback() {
 // ===== 23. اجرای تست‌ها و خلاصه (Run & summary) =====
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
+  ['قفل تک‌تب: تب دوم بدون لمس DB/localStorage صفحهٔ مسدودکننده می‌بیند و با آزاد شدن قفل reload می‌شود', testSingleTabLockBehavior],
   ['نوشتن: خطای DB در saveData باید false برگرداند و RAM/DB را دست‌نخورده بگذارد', testSaveDataFailureKeepsRam],
   ['بروزرسانی پس‌زمینه: نتیجهٔ ذخیره (true/false) و امنیت RAM در خطای DB', testBackgroundUpdatePersistenceStatus],
   ['ایمپورت: هر سه شمارندهٔ checksum باید پیش از هر clear بررسی شوند', testImportChecksumAllCountsBeforeClear],

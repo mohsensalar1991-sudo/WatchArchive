@@ -1567,6 +1567,7 @@ window.closeModal = () => closeOverlay('editModal');
 
 document.getElementById('editForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (window.WatchArchiveSingleTab && !window.WatchArchiveSingleTab.isActive()) return;
     const id = parseInt(document.getElementById('editId').value);
     const item = mediaLibrary.find(i => i.id === id);
     if(item) {
@@ -1729,6 +1730,7 @@ function closeTopOverlay() {
 }
 
 document.addEventListener('click', (e) => {
+    if (window.WatchArchiveSingleTab && !window.WatchArchiveSingleTab.isActive()) return;
     for (const overlayId in OVERLAY_CONFIG) {
         if (OVERLAY_CONFIG[overlayId].closeOnBackdrop && e.target.id === overlayId) {
             closeOverlay(overlayId);
@@ -2437,6 +2439,7 @@ window.closeImageModal = () => {
 };
 
 document.addEventListener('keydown', function(event) {
+    if (window.WatchArchiveSingleTab && !window.WatchArchiveSingleTab.isActive()) return;
     if (event.key === "Escape" && !event.defaultPrevented) {
         closeTopOverlay();
     }
