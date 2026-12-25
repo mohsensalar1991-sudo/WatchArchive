@@ -1177,8 +1177,27 @@ function testReleaseReadmeAndBuildDate() {
     throw new Error('README.md: عبارت «رمزگذاری کامل» باید حذف شده باشد (v4.18.11)');
   }
   const coreNow = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
-  if (!/const APP_BUILD_DATE = '2026-12-23';/.test(coreNow)) {
-    throw new Error('core.js: APP_BUILD_DATE باید به 2026-12-23 به‌روز شده باشد (v4.18.11)');
+  if (!/const APP_BUILD_DATE = '\d{4}-\d{2}-\d{2}';/.test(coreNow)) {
+    throw new Error('core.js: APP_BUILD_DATE باید تاریخ YYYY-MM-DD باشد');
+  }
+}
+
+function testBuildDateMatchesChangelog() {
+  const coreNow = readFileSync(path.join(rootDir, 'core.js'), 'utf8');
+  const verMatch = coreNow.match(/const APP_VERSION = '([^']+)'/);
+  const dateMatch = coreNow.match(/const APP_BUILD_DATE = '(\d{4}-\d{2}-\d{2})'/);
+  if (!verMatch || !dateMatch) throw new Error('APP_VERSION یا APP_BUILD_DATE در core.js پیدا نشد');
+  const changelog = readFileSync(path.join(rootDir, 'CHANGELOG.md'), 'utf8');
+  const escapedVersion = verMatch[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const row = changelog.match(new RegExp(`^\\| \\*\\*${escapedVersion}\\*\\* \\| (\\d{4}-\\d{2}-\\d{2}) \\|`, 'm'));
+  if (!row) throw new Error(`ردیف نسخهٔ ${verMatch[1]} در CHANGELOG.md پیدا نشد`);
+  if (row[1] !== dateMatch[1]) {
+    throw new Error(`APP_BUILD_DATE (${dateMatch[1]}) باید با تاریخ نسخهٔ ${verMatch[1]} در CHANGELOG (${row[1]}) یکی باشد`);
+  }
+  const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
+  const pyDate = py.match(/^APP_BUILD_DATE = "(\d{4}-\d{2}-\d{2})"/m);
+  if (!pyDate || pyDate[1] !== dateMatch[1]) {
+    throw new Error(`APP_BUILD_DATE در poster_app.py (${pyDate ? pyDate[1] : 'ندارد'}) باید با core.js (${dateMatch[1]}) یکی باشد`);
   }
 }
 
@@ -2950,7 +2969,8 @@ const tests = [
   ['ارقام: fmtNum (useGrouping) + ردیف نوار آمار و بنرها باید از fmtNum بگذرند', testFmtNumAndBanners],
   ['ارقام: صف تماشا، برترین‌ها، بازیگران و جعبهٔ فیلتر باید از fmtNum بگذرند', testUiCountersUseFmtNum],
   ['کامنت نسخهٔ خط اول فایل‌ها با APP_VERSION هماهنگ است', testVersionCommentsSynced],
-  ['README: حذف «رمزگذاری کامل» + APP_BUILD_DATE به‌روز (v4.18.11)', testReleaseReadmeAndBuildDate],
+  ['README: حذف «رمزگذاری کامل» + فرمت APP_BUILD_DATE', testReleaseReadmeAndBuildDate],
+  ['APP_BUILD_DATE باید با تاریخ همان نسخه در CHANGELOG یکی باشد', testBuildDateMatchesChangelog],
   ['poster_app.py: سه نکته (چک‌باکس فرزند، Tk var در Main Thread، حجم/Content-Type)', testPosterAppNotes],
   ['ایمپورت: انتخاب دوبارهٔ همان فایل باید کار کند (ریست input.value)', testImportDataResetsInput],
   ['تنظیمات: saveBehaviorSettings باید مستقل ذخیره کند (بدون اعتبارسنجی نمایشی)', testSaveBehaviorSettingsOwnSave],

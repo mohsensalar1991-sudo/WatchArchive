@@ -33,7 +33,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog
 
 APP_VERSION = "4.19.5"
-APP_BUILD_DATE = "2026-12-23"
+APP_BUILD_DATE = "2026-12-24"
 
 UI_THEME = {
     "bg": "#101218",
