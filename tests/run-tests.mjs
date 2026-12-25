@@ -816,6 +816,117 @@ async function testSingleTabLockBehavior() {
   }
 }
 
+async function testImportRepairReportAndCancel() {
+  resetState();
+  const data = {
+    media: [
+      { title: '<script>alert("x")</script>', status: '<img src=x onerror=alert(1)>', year: 'N/A' },
+      { title: 'Clean', type: 'movie', status: 'watched', year: 2020 }
+    ],
+    collections: [], actors: []
+  };
+  const prepared = JSON.parse(run(`JSON.stringify(_prepareImportPayload(${JSON.stringify(data)}))`));
+  if (prepared.correctedCount !== 1) throw new Error(`یک رکورد باید اصلاح شود — ${prepared.correctedCount}`);
+  if (!Array.isArray(prepared.repairs) || prepared.repairs.length < 2) {
+    throw new Error('فهرست جزئیات ترمیم باید شامل فیلدهای ترمیم‌شده باشد');
+  }
+  const yearEntry = prepared.repairs.find(r => r.field === 'year');
+  if (!yearEntry || yearEntry.title !== '<script>alert("x")</script>' || yearEntry.oldValue !== 'N/A' || yearEntry.newValue !== 0) {
+    throw new Error(`جزئیات ترمیم سال درست نیست — ${JSON.stringify(yearEntry)}`);
+  }
+  const statusEntry = prepared.repairs.find(r => r.field === 'status');
+  if (!statusEntry || statusEntry.oldValue !== '<img src=x onerror=alert(1)>' || statusEntry.newValue !== 'watchlist') {
+    throw new Error(`جزئیات ترمیم وضعیت درست نیست — ${JSON.stringify(statusEntry)}`);
+  }
+
+  const listHtml = String(run(`_buildImportRepairListHtml(${JSON.stringify(prepared.repairs)})`));
+  if (listHtml.includes('<script>') || listHtml.includes('<img ')) {
+    throw new Error('متن‌های فهرست ترمیم باید HTML-escape شوند');
+  }
+  for (const needle of ['importRepairToggle', 'importRepairList', 'hidden', 'مشاهدهٔ فهرست ترمیم‌ها', '&lt;script&gt;', '&lt;img src=x onerror=alert(1)&gt;']) {
+    if (!listHtml.includes(needle)) throw new Error(`فهرست ترمیم ناقص است — «${needle}» پیدا نشد`);
+  }
+  const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  if (!/\.repair-list\s*\{[^}]*max-height:\s*\d+px/.test(css) || !/\.repair-list\s*\{[^}]*overflow-y:\s*auto/.test(css)) {
+    throw new Error('فهرست طولانی ترمیم باید اسکرول‌پذیر باشد (max-height + overflow-y:auto)');
+  }
+
+  // نمایش واقعی overlay: متن‌ها escape شده و فهرست پنهان تا با دکمه باز شود.
+  resetState();
+  run('document.body.children = [];');
+  sandbox.showImportChoiceOverlay(() => {}, () => {}, prepared.correctedCount, prepared.repairs);
+  const children = sandbox.document.body.children;
+  const overlayEl = children[children.length - 1];
+  if (!overlayEl || !overlayEl.innerHTML.includes('importRepairList') || !overlayEl.innerHTML.includes('hidden')) {
+    throw new Error('پنجرهٔ انتخاب باید دکمه/فهرست ترمیم را نشان دهد');
+  }
+  if (overlayEl.innerHTML.includes('<script>') || overlayEl.innerHTML.includes('<img src=x')) {
+    throw new Error('مقادیر پویا در پنجرهٔ انتخاب باید escape شوند');
+  }
+
+  // importData: پیش از انتخاب کاربر هیچ نوشتنی در DB/localStorage رخ نمی‌دهد و جزئیات در EB ذخیره نمی‌شود.
+  resetState();
+  const jsonText = JSON.stringify(data);
+  const beforeTables = JSON.stringify(fake.tables);
+  const beforeStorage = JSON.stringify([...storageMap.entries()]);
+  const origChoice = sandbox.showImportChoiceOverlay;
+  let overlayArgs = null;
+  sandbox.showImportChoiceOverlay = (onReplace, onMerge, count, repairs) => { overlayArgs = { count, repairs }; };
+  run(`
+    globalThis.__ebCalls = [];
+    globalThis.__origEB = window.EB;
+    window.EB = { capture: (e, c) => globalThis.__ebCalls.push([String(c || ''), String((e && e.message) || e)]) };
+    globalThis.FileReader = class { readAsText() { if (this.onload) this.onload({ target: { result: ${JSON.stringify(jsonText)} } }); } };
+  `);
+  try {
+    sandbox.importData({ files: [{}], value: 'x' });
+    if (!overlayArgs) throw new Error('importData باید پنجرهٔ انتخاب را نشان دهد');
+    if (overlayArgs.count !== prepared.correctedCount) throw new Error('تعداد اصلاح‌شده‌ها باید به پنجرهٔ انتخاب پاس شود');
+    if (!Array.isArray(overlayArgs.repairs) || overlayArgs.repairs.length !== prepared.repairs.length) {
+      throw new Error('فهرست جزئیات ترمیم باید به پنجرهٔ انتخاب پاس شود');
+    }
+    if (JSON.stringify(fake.tables) !== beforeTables || JSON.stringify([...storageMap.entries()]) !== beforeStorage) {
+      throw new Error('پیش از انتخاب کاربر نباید DB یا localStorage تغییر کند');
+    }
+    const ebCalls = JSON.parse(run('JSON.stringify(globalThis.__ebCalls)'));
+    if (ebCalls.length !== 0) throw new Error(`گزارش ترمیم نباید در لاگ خطا ذخیره شود — ${JSON.stringify(ebCalls)}`);
+  } finally {
+    sandbox.showImportChoiceOverlay = origChoice;
+    run('delete globalThis.FileReader; window.EB = globalThis.__origEB; delete globalThis.__origEB; delete globalThis.__ebCalls;');
+  }
+
+  // انصراف: نه onReplace/onMerge صدا زده می‌شود و نه DB/localStorage تغییر می‌کند.
+  resetState();
+  const origMsgBox = sandbox._msgBox;
+  const handlers = {};
+  const makeBtn = (id) => ({ dataset: { msgBtn: id }, addEventListener(ev, fn) { if (ev === 'click') handlers[id] = fn; } });
+  let removed = 0;
+  const fakeOverlay = {
+    querySelectorAll() { return [makeBtn('replace'), makeBtn('merge'), makeBtn('cancel')]; },
+    querySelector() { return null; },
+    addEventListener() {},
+    focus() {},
+    remove() { removed++; }
+  };
+  sandbox._msgBox = () => fakeOverlay;
+  let replaceCalls = 0, mergeCalls = 0;
+  try {
+    const beforeTables2 = JSON.stringify(fake.tables);
+    const beforeStorage2 = JSON.stringify([...storageMap.entries()]);
+    sandbox.showImportChoiceOverlay(() => { replaceCalls++; }, () => { mergeCalls++; }, prepared.correctedCount, prepared.repairs);
+    if (!handlers.cancel) throw new Error('دکمهٔ انصراف باید به handler وصل شود');
+    handlers.cancel();
+    if (replaceCalls !== 0 || mergeCalls !== 0 || removed !== 1) {
+      throw new Error('انصراف نباید جایگزینی/ادغام را اجرا کند و باید overlay را ببندد');
+    }
+    if (JSON.stringify(fake.tables) !== beforeTables2 || JSON.stringify([...storageMap.entries()]) !== beforeStorage2) {
+      throw new Error('انصراف نباید هیچ تغییری در DB یا localStorage ایجاد کند');
+    }
+  } finally {
+    sandbox._msgBox = origMsgBox;
+  }
+}
+
 // ===== 7. تست‌های v4.17.2 — بازیگر (Actor tests) =====
 // ── تست‌ها (v4.17.2 — باگ ۱۷) ──────────────────────────────
 
@@ -2803,6 +2914,7 @@ async function testClearAllDataTwoModesAndRollback() {
 // ── اجرا ───────────────────────────────────────────────────
 const tests = [
   ['قفل تک‌تب: تب دوم بدون لمس DB/localStorage صفحهٔ مسدودکننده می‌بیند و با آزاد شدن قفل reload می‌شود', testSingleTabLockBehavior],
+  ['ایمپورت: گزارش جزئیات ترمیم escape شده و اسکرول‌پذیر است و انصراف تغییری ایجاد نمی‌کند', testImportRepairReportAndCancel],
   ['نوشتن: خطای DB در saveData باید false برگرداند و RAM/DB را دست‌نخورده بگذارد', testSaveDataFailureKeepsRam],
   ['بروزرسانی پس‌زمینه: نتیجهٔ ذخیره (true/false) و امنیت RAM در خطای DB', testBackgroundUpdatePersistenceStatus],
   ['ایمپورت: هر سه شمارندهٔ checksum باید پیش از هر clear بررسی شوند', testImportChecksumAllCountsBeforeClear],

@@ -636,17 +636,39 @@ function unlockUI() {
 }
 
 // نمایش منوی انتخاب نوع بازگردانی بک‌آپ (Manifesto 1.5.1)
-function showImportChoiceOverlay(onReplace, onMerge, correctedCount = 0) {
+function _formatRepairValue(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    if (typeof value === 'object') {
+        try { return JSON.stringify(value); } catch (e) { return String(value); }
+    }
+    return String(value);
+}
+
+function _buildImportRepairListHtml(repairs) {
+    const list = Array.isArray(repairs) ? repairs : [];
+    if (!list.length) return '';
+    const rows = list.map(item => {
+        const title = _msgEscape(String(item && item.title !== undefined && item.title !== null ? item.title : '—'));
+        const field = _msgEscape(String(item && item.field !== undefined && item.field !== null ? item.field : '—'));
+        const oldValue = _msgEscape(_formatRepairValue(item ? item.oldValue : null));
+        const newValue = _msgEscape(_formatRepairValue(item ? item.newValue : null));
+        return `<div class="repair-row"><div class="repair-title">${title}</div><div class="repair-detail"><span class="repair-field">${field}</span><span class="repair-old">${oldValue}</span><span class="repair-arrow">←</span><span class="repair-new">${newValue}</span></div></div>`;
+    }).join('');
+    return `<button type="button" class="ui-btn ui-btn--ghost ui-btn--sm repair-toggle" id="importRepairToggle" aria-expanded="false" aria-controls="importRepairList"><i class="fas fa-list"></i> مشاهدهٔ فهرست ترمیم‌ها (${fmtNum(list.length)} مورد)</button><div class="repair-list" id="importRepairList" hidden>${rows}</div>`;
+}
+
+function showImportChoiceOverlay(onReplace, onMerge, correctedCount = 0, repairs = []) {
     // 🔧 v4.10.0: با ساختار مشترک پنجره‌های پیام (_msgBox) ساخته می‌شود؛ قبلاً HTML و inline-styleِ جداگانه داشت
     const corrected = Number(correctedCount) || 0;
     const correctionNote = corrected > 0
         ? `<div class="message-note"><b>${fmtNum(corrected)} رکورد</b> دارای مقدار نامعتبر بود که هنگام خواندن فایل به‌طور خودکار اصلاح شد.</div>`
         : '';
+    const repairListHtml = _buildImportRepairListHtml(repairs);
     const overlay = _msgBox({
         tone: 'info',
         title: 'انتخاب روش بازگردانی',
         message: 'فایل بک‌آپ با موفقیت خوانده شد. چطور می‌خواهید اطلاعات را اضافه کنید؟',
-        bodyExtra: correctionNote
+        bodyExtra: correctionNote + repairListHtml
                  + '<div class="message-note"><b>۱. جایگزینی کامل:</b> آرشیو فعلی شما کاملاً پاک شده و این فایل جایگزین می‌شود.</div>'
                  + '<div class="message-note"><b>۲. ادغام (Merge):</b> اطلاعات جدید به آرشیو فعلی شما اضافه می‌شود (بدون حذف موارد قبلی).</div>',
         buttons: [
@@ -656,6 +678,18 @@ function showImportChoiceOverlay(onReplace, onMerge, correctedCount = 0) {
         ],
         stack: true
     });
+    if (repairListHtml) {
+        const toggle = overlay.querySelector('#importRepairToggle');
+        const list = overlay.querySelector('#importRepairList');
+        if (toggle && list) {
+            toggle.addEventListener('click', () => {
+                const isHidden = list.hasAttribute('hidden');
+                if (isHidden) list.removeAttribute('hidden');
+                else list.setAttribute('hidden', '');
+                toggle.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+            });
+        }
+    }
     _msgWire(overlay, {
         replace: () => { overlay.remove(); onReplace(); },
         merge: () => { overlay.remove(); onMerge(); },
@@ -2458,18 +2492,34 @@ function _backupInvalid(section, index, message) {
 const _BACKUP_DEFAULT_TITLE = '«بدون عنوان»';
 const _BACKUP_DEFAULT_NAME = '«بدون نام»';
 let _backupRecordRepaired = false;
-function _markBackupRepair() { _backupRecordRepaired = true; }
+let _backupRepairContext = null;
+function _backupRepairValue(value) {
+    if (value === undefined) return null;
+    if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+    try { return JSON.stringify(value); } catch (e) { return String(value); }
+}
+function _markBackupRepair(field, oldValue, newValue) {
+    _backupRecordRepaired = true;
+    if (_backupRepairContext && field) {
+        _backupRepairContext.entries.push({
+            field: field,
+            oldValue: _backupRepairValue(oldValue),
+            newValue: _backupRepairValue(newValue)
+        });
+    }
+}
 
 function _normalizeBackupText(value, section, index, field, { required = false, trim = false, fallback = '' } = {}) {
     let text = '';
     if (typeof value === 'string') text = value;
     else if (typeof value === 'number' && Number.isFinite(value)) text = String(value);
     else if (typeof value === 'boolean') text = String(value);
-    else if (value !== undefined && value !== null) _markBackupRepair();
+    else if (value !== undefined && value !== null) _markBackupRepair(field, value, '');
     if (trim) text = text.trim();
     if (required && !text.trim()) {
-        _markBackupRepair();
-        return fallback || _BACKUP_DEFAULT_TITLE;
+        const next = fallback || _BACKUP_DEFAULT_TITLE;
+        _markBackupRepair(field, value, next);
+        return next;
     }
     return text;
 }
@@ -2478,14 +2528,14 @@ function _normalizeBackupId(value, section, index, field, { required = false } =
     if (value === undefined || value === null || value === '') return null;
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string' && value.trim()) return value.trim();
-    _markBackupRepair();
+    _markBackupRepair(field, value, null);
     return null;
 }
 
 function _normalizeBackupIdList(value, section, index, field) {
     if (value === undefined || value === null || value === '') return [];
     if (!Array.isArray(value)) {
-        _markBackupRepair();
+        _markBackupRepair(field, value, []);
         return [];
     }
     const seen = new Set();
@@ -2494,7 +2544,7 @@ function _normalizeBackupIdList(value, section, index, field) {
         let normalized;
         if (typeof entry === 'number' && Number.isFinite(entry)) normalized = entry;
         else if (typeof entry === 'string' && entry.trim()) normalized = entry.trim();
-        else { _markBackupRepair(); return; }
+        else { _markBackupRepair(field, entry, null); return; }
         const key = `${typeof normalized}:${normalized}`;
         if (!seen.has(key)) { seen.add(key); result.push(normalized); }
     });
@@ -2508,9 +2558,9 @@ function _normalizeBackupInteger(value, section, index, field, { fallback = 0, m
     if (typeof value === 'number') n = Number.isFinite(value) ? Math.trunc(value) : NaN;
     else if (typeof value === 'string') n = parseInt(value.trim(), 10);
     else n = NaN;
-    if (!Number.isFinite(n)) { _markBackupRepair(); return fallback; }
-    if (n < min) { _markBackupRepair(); return fallback; }
-    if (typeof value === 'number' && !Number.isInteger(value)) _markBackupRepair();
+    if (!Number.isFinite(n)) { _markBackupRepair(field, value, fallback); return fallback; }
+    if (n < min) { _markBackupRepair(field, value, fallback); return fallback; }
+    if (typeof value === 'number' && !Number.isInteger(value)) _markBackupRepair(field, value, n);
     return n;
 }
 
@@ -2529,10 +2579,10 @@ function _normalizeBackupRating(value, section, index, field) {
         if (!text || /^n\/a$/i.test(text)) return null;
         n = parseFloat(text);
     } else {
-        _markBackupRepair();
+        _markBackupRepair(field, value, null);
         return null;
     }
-    if (!Number.isFinite(n)) { _markBackupRepair(); return null; }
+    if (!Number.isFinite(n)) { _markBackupRepair(field, value, null); return null; }
     return (n < 0 || n > 10) ? null : n;
 }
 
@@ -2545,14 +2595,14 @@ function _normalizeBackupBool(value, section, index, field, fallback = false) {
         if (text === 'true') return true;
         if (text === 'false') return false;
     }
-    _markBackupRepair();
+    _markBackupRepair(field, value, fallback);
     return fallback;
 }
 
 function _normalizeBackupDate(value, section, index, field) {
     if (value === undefined || value === null || value === '') return undefined;
     const d = new Date(value);
-    if (isNaN(d.getTime())) { _markBackupRepair(); return undefined; }
+    if (isNaN(d.getTime())) { _markBackupRepair(field, value, null); return undefined; }
     return d.toISOString();
 }
 
@@ -2560,7 +2610,7 @@ function _normalizeBackupDeletedAt(value, section, index) {
     if (value === undefined || value === null || value === '') return undefined;
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     const d = new Date(value);
-    if (isNaN(d.getTime())) { _markBackupRepair(); return undefined; }
+    if (isNaN(d.getTime())) { _markBackupRepair('deletedAt', value, null); return undefined; }
     return d.getTime();
 }
 
@@ -2569,14 +2619,14 @@ function _normalizeBackupGenres(value, section, index) {
     let list;
     if (typeof value === 'string') list = value.split(',');
     else if (Array.isArray(value)) list = value;
-    else { _markBackupRepair(); return []; }
+    else { _markBackupRepair('genres', value, []); return []; }
     const result = [];
     list.forEach(genre => {
         if (typeof genre === 'string' || typeof genre === 'number') {
             const text = String(genre).trim();
             if (text) result.push(text);
         } else {
-            _markBackupRepair();
+            _markBackupRepair('genres', genre, null);
         }
     });
     return result;
@@ -2587,7 +2637,7 @@ function _normalizeBackupMediaType(value) {
     const lower = String(value).trim().toLowerCase();
     let mapped = 'movie';
     if (lower === 'series' || lower === 'tv') mapped = 'series';
-    if (value !== mapped) _markBackupRepair();
+    if (value !== mapped) _markBackupRepair('type', value, mapped);
     return mapped;
 }
 
@@ -2596,30 +2646,30 @@ function _normalizeBackupStatus(value) {
     const lower = String(value).trim().toLowerCase();
     let mapped = 'watchlist';
     if (lower === 'watched') mapped = 'watched';
-    if (value !== mapped) _markBackupRepair();
+    if (value !== mapped) _markBackupRepair('status', value, mapped);
     return mapped;
 }
 
-function _normalizeBackupFilmMediaType(value) {
+function _normalizeBackupFilmMediaType(value, fieldPrefix = '') {
     if (value === undefined || value === null || value === '') return 'movie';
     const lower = String(value).trim().toLowerCase();
     let mapped = 'movie';
     if (lower === 'tv' || lower === 'series') mapped = 'tv';
-    if (value !== mapped) _markBackupRepair();
+    if (value !== mapped) _markBackupRepair(fieldPrefix + 'mediaType', value, mapped);
     return mapped;
 }
 
-function _normalizeBackupActorTmdbId(value) {
+function _normalizeBackupActorTmdbId(value, fieldPrefix = '') {
     if (value === undefined || value === null || value === '') {
-        _markBackupRepair();
+        _markBackupRepair(fieldPrefix + 'tmdbId', value, 0);
         return 0;
     }
     let n;
     if (typeof value === 'number') n = Number.isFinite(value) ? Math.trunc(value) : NaN;
     else if (typeof value === 'string') n = Number(value.trim());
     else n = NaN;
-    if (!Number.isFinite(n)) { _markBackupRepair(); return 0; }
-    if (typeof value === 'number' && !Number.isInteger(value)) _markBackupRepair();
+    if (!Number.isFinite(n)) { _markBackupRepair(fieldPrefix + 'tmdbId', value, 0); return 0; }
+    if (typeof value === 'number' && !Number.isInteger(value)) _markBackupRepair(fieldPrefix + 'tmdbId', value, n);
     return n;
 }
 
@@ -2679,21 +2729,21 @@ function _normalizeBackupCollection(col, index) {
     return out;
 }
 
-function _normalizeBackupFilm(film, index) {
+function _normalizeBackupFilm(film, index, fieldPrefix = '') {
     if (!_isPlainObject(film)) _backupInvalid('actors.filmography', index, 'آیتم باید آبجکت باشد');
     const out = { ...film };
-    out.title = _normalizeBackupText(film.title, 'actors.filmography', index, 'title', { required: true, trim: true, fallback: _BACKUP_DEFAULT_TITLE });
-    out.originalTitle = _normalizeBackupText(film.originalTitle, 'actors.filmography', index, 'originalTitle');
-    out.mediaType = _normalizeBackupFilmMediaType(film.mediaType);
-    const tmdbId = _normalizeBackupOptionalInteger(film.tmdbId, 'actors.filmography', index, 'tmdbId');
+    out.title = _normalizeBackupText(film.title, 'actors.filmography', index, fieldPrefix + 'title', { required: true, trim: true, fallback: _BACKUP_DEFAULT_TITLE });
+    out.originalTitle = _normalizeBackupText(film.originalTitle, 'actors.filmography', index, fieldPrefix + 'originalTitle');
+    out.mediaType = _normalizeBackupFilmMediaType(film.mediaType, fieldPrefix);
+    const tmdbId = _normalizeBackupOptionalInteger(film.tmdbId, 'actors.filmography', index, fieldPrefix + 'tmdbId');
     out.tmdbId = tmdbId;
-    out.year = _normalizeBackupOptionalInteger(film.year, 'actors.filmography', index, 'year');
-    out.character = _normalizeBackupText(film.character, 'actors.filmography', index, 'character');
+    out.year = _normalizeBackupOptionalInteger(film.year, 'actors.filmography', index, fieldPrefix + 'year');
+    out.character = _normalizeBackupText(film.character, 'actors.filmography', index, fieldPrefix + 'character');
     const voteAverage = film.voteAverage === undefined || film.voteAverage === null || film.voteAverage === '' ? 0 : film.voteAverage;
-    out.voteAverage = _normalizeBackupRating(voteAverage, 'actors.filmography', index, 'voteAverage') ?? 0;
-    out.voteCount = _normalizeBackupInteger(film.voteCount, 'actors.filmography', index, 'voteCount', { fallback: 0, min: 0 });
-    out.posterPath = _normalizeBackupText(film.posterPath, 'actors.filmography', index, 'posterPath');
-    out.imdbId = _normalizeBackupText(film.imdbId, 'actors.filmography', index, 'imdbId') || null;
+    out.voteAverage = _normalizeBackupRating(voteAverage, 'actors.filmography', index, fieldPrefix + 'voteAverage') ?? 0;
+    out.voteCount = _normalizeBackupInteger(film.voteCount, 'actors.filmography', index, fieldPrefix + 'voteCount', { fallback: 0, min: 0 });
+    out.posterPath = _normalizeBackupText(film.posterPath, 'actors.filmography', index, fieldPrefix + 'posterPath');
+    out.imdbId = _normalizeBackupText(film.imdbId, 'actors.filmography', index, fieldPrefix + 'imdbId') || null;
     return out;
 }
 
@@ -2718,7 +2768,7 @@ function _normalizeBackupActor(actor, index) {
     });
     if (actor.filmography === undefined || actor.filmography === null) out.filmography = [];
     else if (!Array.isArray(actor.filmography)) _backupInvalid('actors', index, 'فیلد «filmography» باید آرایه باشد');
-    else out.filmography = actor.filmography.map((film, i) => _normalizeBackupFilm(film, i));
+    else out.filmography = actor.filmography.map((film, i) => _normalizeBackupFilm(film, i, `filmography[${i}].`));
 
     ['addedDate', 'lastRefreshed', 'lastRefreshFailedAt'].forEach(field => {
         const normalized = _normalizeBackupDate(actor[field], 'actors', index, field);
@@ -2759,16 +2809,38 @@ function _prepareImportPayload(data) {
     if (!Array.isArray(rawActors)) throw new Error('فرمت فایل صحیح نیست: بخش «actors» باید آرایه باشد');
 
     let correctedCount = 0;
-    const normalizeRecords = (list, normalizer) => list.map((record, i) => {
+    const repairs = [];
+    const normalizeRecords = (list, normalizer, recordKind) => list.map((record, i) => {
         _backupRecordRepaired = false;
-        const normalized = normalizer(record, i);
+        const ctx = { entries: [] };
+        _backupRepairContext = ctx;
+        let normalized;
+        try {
+            normalized = normalizer(record, i);
+        } finally {
+            _backupRepairContext = null;
+        }
         if (_backupRecordRepaired) correctedCount++;
+        if (ctx.entries.length) {
+            const label = recordKind === 'media' ? normalized.title : normalized.name;
+            ctx.entries.forEach(entry => {
+                repairs.push({
+                    record: recordKind,
+                    index: i,
+                    title: label,
+                    field: entry.field,
+                    oldValue: entry.oldValue,
+                    newValue: entry.newValue
+                });
+            });
+        }
         return normalized;
     });
-    const collections = normalizeRecords(rawCollections, _normalizeBackupCollection);
-    const media = normalizeRecords(rawMedia, _normalizeBackupMedia);
-    const actors = normalizeRecords(rawActors, _normalizeBackupActor);
+    const collections = normalizeRecords(rawCollections, _normalizeBackupCollection, 'collections');
+    const media = normalizeRecords(rawMedia, _normalizeBackupMedia, 'media');
+    const actors = normalizeRecords(rawActors, _normalizeBackupActor, 'actors');
     _backupRecordRepaired = false;
+    _backupRepairContext = null;
     const watchQueue = _normalizeBackupIdList(data.watchQueue, 'backup', 0, 'watchQueue');
     _validateImportChecksum(data.checksum, media, collections, actors);
 
@@ -2778,7 +2850,8 @@ function _prepareImportPayload(data) {
         collections,
         actors,
         watchQueue,
-        correctedCount
+        correctedCount,
+        repairs
     };
 }
 
@@ -2796,12 +2869,14 @@ window.importData = (input) => {
             // ✅ اعتبارسنجی کامل (هر سه checksum و همهٔ رکوردها) پیش از نمایش منوی جایگزینی/ادغام
             const payload = _prepareImportPayload(data);
             const correctedCount = payload.correctedCount || 0;
+            const repairs = Array.isArray(payload.repairs) ? payload.repairs : [];
 
             // نمایش منوی انتخاب به جای confirm پیش‌فرض
             showImportChoiceOverlay(
                 async () => { await executeImport(payload, true, correctedCount); }, // حالت جایگزینی
                 async () => { await executeImport(payload, false, correctedCount); }, // حالت ادغام
-                correctedCount
+                correctedCount,
+                repairs
             );
             
         } catch (err) { 
