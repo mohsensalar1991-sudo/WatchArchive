@@ -1404,6 +1404,17 @@ body.single-tab-locked > *:not(.single-tab-screen) { visibility: hidden; }
 .repair-old { color: var(--danger); }
 .repair-new { color: var(--success); }
 .repair-arrow { color: var(--text-dim); }
+
+/* --- v4.20.0: پنجرهٔ انتخاب روش بازگردانی با فهرست ترمیم — فقط فهرست اسکرول می‌شود و دکمه‌ها همیشه در دسترس‌اند --- */
+.message-box--repair { max-width: 640px; max-height: calc(100vh - 16px); padding: 20px; gap: 14px; }
+.message-box--repair .message-body { min-height: 0; }
+.message-box--repair .message-note { margin-top: 8px; padding: 8px 10px; font-size: var(--font-size-sm); line-height: 1.65; }
+.message-box--repair .repair-toggle { margin-top: 8px; align-self: flex-start; }
+.message-box--repair .message-actions--stack { flex-direction: row; }
+.message-box--repair .message-actions--stack .ui-btn { flex: 1; width: auto; }
+.message-box--repair.repair-open .message-body { display: flex; flex-direction: column; overflow: hidden; }
+.message-box--repair.repair-open .message-body > *:not(.repair-list) { flex: 0 0 auto; }
+.message-box--repair.repair-open .repair-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
 .prompt-input { width: 100%; height: 46px; margin-top: var(--space-4); padding: 0 var(--space-4); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-main); font-family: inherit; font-size: var(--font-size-base); }
 .prompt-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-muted); outline: none; }
 

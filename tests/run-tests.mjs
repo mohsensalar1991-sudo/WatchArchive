@@ -843,12 +843,15 @@ async function testImportRepairReportAndCancel() {
   if (listHtml.includes('<script>') || listHtml.includes('<img ')) {
     throw new Error('متن‌های فهرست ترمیم باید HTML-escape شوند');
   }
-  for (const needle of ['importRepairToggle', 'importRepairList', 'hidden', 'مشاهدهٔ فهرست ترمیم‌ها', '&lt;script&gt;', '&lt;img src=x onerror=alert(1)&gt;']) {
+  for (const needle of ['importRepairToggle', 'importRepairList', 'hidden', 'مشاهدهٔ فهرست ترمیم‌ها', '&lt;script&gt;', '&lt;img src=x onerror=alert(1)&gt;', '<div class="repair-title" dir="auto">', '<span class="repair-old" dir="auto">', '<span class="repair-new" dir="auto">']) {
     if (!listHtml.includes(needle)) throw new Error(`فهرست ترمیم ناقص است — «${needle}» پیدا نشد`);
   }
   const css = readFileSync(path.join(rootDir, 'style.css'), 'utf8');
   if (!/\.repair-list\s*\{[^}]*max-height:\s*\d+px/.test(css) || !/\.repair-list\s*\{[^}]*overflow-y:\s*auto/.test(css)) {
     throw new Error('فهرست طولانی ترمیم باید اسکرول‌پذیر باشد (max-height + overflow-y:auto)');
+  }
+  for (const needle of ['.message-box--repair', 'max-height: calc(100vh - 16px)', '.message-box--repair.repair-open .message-body', '.message-box--repair.repair-open .repair-list', '.message-box--repair .message-actions--stack { flex-direction: row; }']) {
+    if (!css.includes(needle)) throw new Error(`چیدمان پنجرهٔ ترمیم ناقص است — ${needle}`);
   }
 
   // نمایش واقعی overlay: متن‌ها escape شده و فهرست پنهان تا با دکمه باز شود.
@@ -859,6 +862,9 @@ async function testImportRepairReportAndCancel() {
   const overlayEl = children[children.length - 1];
   if (!overlayEl || !overlayEl.innerHTML.includes('importRepairList') || !overlayEl.innerHTML.includes('hidden')) {
     throw new Error('پنجرهٔ انتخاب باید دکمه/فهرست ترمیم را نشان دهد');
+  }
+  if (!overlayEl.innerHTML.includes('message-box--repair')) {
+    throw new Error('پنجرهٔ انتخاب با فهرست ترمیم باید کلاس چیدمان message-box--repair داشته باشد');
   }
   if (overlayEl.innerHTML.includes('<script>') || overlayEl.innerHTML.includes('<img src=x')) {
     throw new Error('مقادیر پویا در پنجرهٔ انتخاب باید escape شوند');

@@ -453,12 +453,12 @@ const _MSG_TONES = {
 function _msgEscape(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;').replace(/\n/g, '<br>');
 }
-function _msgBox({ tone, title, message, bodyExtra = '', buttons, stack = false, wide = false }) {
+function _msgBox({ tone, title, message, bodyExtra = '', buttons, stack = false, wide = false, repair = false }) {
     const t = _MSG_TONES[tone] || _MSG_TONES.info;
     const overlay = document.createElement('div');
     overlay.className = 'message-overlay';
     overlay.innerHTML = `
-        <div class="message-box message-box--${t.cls}${wide ? ' message-box--wide' : ''}" role="dialog" aria-modal="true" aria-label="${_msgEscape(title)}">
+        <div class="message-box message-box--${t.cls}${wide ? ' message-box--wide' : ''}${repair ? ' message-box--repair' : ''}" role="dialog" aria-modal="true" aria-label="${_msgEscape(title)}">
             <div class="message-head">
                 <span class="message-icon"><i class="fas fa-${t.icon}"></i></span>
                 <div class="message-title">${_msgEscape(title)}</div>
@@ -652,7 +652,7 @@ function _buildImportRepairListHtml(repairs) {
         const field = _msgEscape(String(item && item.field !== undefined && item.field !== null ? item.field : '—'));
         const oldValue = _msgEscape(_formatRepairValue(item ? item.oldValue : null));
         const newValue = _msgEscape(_formatRepairValue(item ? item.newValue : null));
-        return `<div class="repair-row"><div class="repair-title">${title}</div><div class="repair-detail"><span class="repair-field">${field}</span><span class="repair-old">${oldValue}</span><span class="repair-arrow">←</span><span class="repair-new">${newValue}</span></div></div>`;
+        return `<div class="repair-row"><div class="repair-title" dir="auto">${title}</div><div class="repair-detail"><span class="repair-field">${field}</span><span class="repair-old" dir="auto">${oldValue}</span><span class="repair-arrow">←</span><span class="repair-new" dir="auto">${newValue}</span></div></div>`;
     }).join('');
     return `<button type="button" class="ui-btn ui-btn--ghost ui-btn--sm repair-toggle" id="importRepairToggle" aria-expanded="false" aria-controls="importRepairList"><i class="fas fa-list"></i> مشاهدهٔ فهرست ترمیم‌ها (${fmtNum(list.length)} مورد)</button><div class="repair-list" id="importRepairList" hidden>${rows}</div>`;
 }
@@ -676,17 +676,20 @@ function showImportChoiceOverlay(onReplace, onMerge, correctedCount = 0, repairs
             { id: 'merge', kind: 'success', label: 'ادغام با لیست فعلی (ایمن)' },
             { id: 'cancel', kind: 'ghost', label: 'انصراف' }
         ],
-        stack: true
+        stack: true,
+        repair: !!repairListHtml
     });
     if (repairListHtml) {
         const toggle = overlay.querySelector('#importRepairToggle');
         const list = overlay.querySelector('#importRepairList');
+        const box = overlay.querySelector('.message-box');
         if (toggle && list) {
             toggle.addEventListener('click', () => {
                 const isHidden = list.hasAttribute('hidden');
                 if (isHidden) list.removeAttribute('hidden');
                 else list.setAttribute('hidden', '');
                 toggle.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+                if (box) box.classList.toggle('repair-open', isHidden);
             });
         }
     }
