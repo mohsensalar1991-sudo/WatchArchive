@@ -722,7 +722,7 @@ async function testSingleTabLockBehavior() {
       setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, Intl,
       document: doc,
       localStorage: storage,
-      navigator: { onLine: true, userAgent: 'test', locks },
+      navigator: { onLine: true, userAgent: 'test', locks: locks.locks || locks },
       Dexie: function FakeDexie() { return fakeDb; },
       fetch: async () => { throw new Error('fetch not expected'); },
       URL: TestURL,

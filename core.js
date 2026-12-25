@@ -150,7 +150,7 @@ function _showSingleTabBlockedScreen() {
         if (document.documentElement) document.documentElement.classList.add('single-tab-locked');
     };
     if (document.body) render();
-    else if (document.addEventListener) document.addEventListener('DOMContentLoaded', render, { once: true });
+    else if (document.addEventListener) document.addEventListener("DOMContentLoaded", render, { once: true });
     _bindSingleTabEventBlockers();
 }
 
