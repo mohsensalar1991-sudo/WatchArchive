@@ -1,4 +1,4 @@
-# APP_VERSION = 4.20.0
+# APP_VERSION = 4.20.1
 # ================================================================
 # WatchArchive — poster_app.py
 # ساختار فایل بر اساس بخش‌ها: هر بخش با سربرگ «# ===== N. عنوان =====» شروع می‌شود
@@ -32,7 +32,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, filedialog
 
-APP_VERSION = "4.20.0"
+APP_VERSION = "4.20.1"
 APP_BUILD_DATE = "2026-12-25"
 
 UI_THEME = {

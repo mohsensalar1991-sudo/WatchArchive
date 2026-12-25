@@ -5,7 +5,7 @@
 - **نسخه:** از ثابت `APP_VERSION` در `core.js` خوانده می‌شود (هدر و دکمهٔ نسخه هم از همان)
 - **وضعیت:** پایدار — باگ‌های گزارش ممیزی ۴.۱۶.۰ به‌ترتیب رفع شده‌اند (تاریخچه در `CHANGELOG.md`)
 - **زبان رابط:** فارسی (RTL)
-- **نسخهٔ پایدار (Stable):** **v4.20.0** — شاخهٔ `stable` روی همین نسخه است و Release آن Latest است؛ توسعه‌های بعدی روی `main` انجام می‌شوند (تست‌ها: ۷۴ تست Node + ۹ تست رفتاری پایتون، CI سبز).
+- **نسخهٔ پایدار (Stable):** **v4.20.1** — شاخهٔ `stable` روی همین نسخه است و Release آن Latest است؛ توسعه‌های بعدی روی `main` انجام می‌شوند (تست‌ها: ۷۵ تست Node + ۹ تست رفتاری پایتون + ۴ تست بستهٔ تمیز، CI سبز).
 
 ## اجرا
 
@@ -13,6 +13,16 @@
 2. داده‌های شما در **IndexedDB (Dexie)** همان مرورگر و همان محل فایل ذخیره می‌شود.
 3. برای انتقال آرشیو به دستگاه دیگر از «پشتیبان‌گیری (JSON)» در بالای صفحه استفاده کنید — فایل بک‌آپ شامل آثار، کالکشن‌ها، بازیگران و صف تماشا (`watchQueue`) است و `checksum` دارد.
 4. کلیدهای API سرویس‌های OMDb و TMDB در «تنظیمات › منابع داده و کلیدها» وارد می‌شوند و **فقط در `localStorage`** همان مرورگر ذخیره می‌شوند (نه در بک‌آپ و نه در جدول Dexie).
+
+## نسخهٔ تمیز برای اشتراک‌گذاری
+
+هر Release (رسمی یا پیش‌انتشار) علاوه بر فایل‌های قبلی، یک بستهٔ تمیز `WatchArchive-v<version>-clean.zip` هم دارد که با ورک‌فلو «Publish clean release package» ساخته و پیوست می‌شود. این ZIP فقط برای اجرا و دادن پروژه به دوستان است و در پوشهٔ `WatchArchive/` تنها این‌ها را دارد:
+
+- `index.html`، `core.js`، `ui.js`، `style.css`
+- `poster_app.py` (ابزار اختیاری پوستر)
+- `data/` (فونت‌ها، آیکن‌ها و Dexie؛ بدون `data/posters/` و `data/actor-posters/` محلی)
+
+فایل‌ها/پوشه‌های توسعه و مستندات — `tests/`، `tools/`، `.github/`، `.freemilk/`، `.gitignore`، `README.md`، `CHANGELOG.md`، `manifesto.md` و `regression-checklist.md` — در این بسته نیستند. ساخت دستی: `python3 tools/build_clean_package.py --output-dir dist`.
 
 ## ساختار پروژه
 
@@ -28,7 +38,10 @@
 | `regression-checklist.md` | چک‌لیست تست رگرسیون نسخه‌ها |
 | `CHANGELOG.md` | تاریخچهٔ نسخه‌ها و چک‌لیست تست هر نسخه |
 | `tests/run-tests.mjs` | هارنس تست Node (`core.js` واقعی در `vm` با استاب DOM/Dexie/localStorage) |
+| `tools/build_clean_package.py` | ساخت بستهٔ تمیز ZIP فقط با فایل‌های اجرایی و دارایی‌های آفلاین |
 | `.github/workflows/tests.yml` | CI: `node --check` + `python3 -m py_compile` + اجرای تست‌ها |
+| `.github/workflows/clean-release-package.yml` | CI: ساخت و پیوست بستهٔ تمیز به هر Release/pre-release |
+| `tests/test_clean_package.py` | تست رفتاری محتوای بستهٔ تمیز و حذف فایل‌های توسعه |
 
 ## امکانات
 
@@ -55,7 +68,7 @@
 ## تست و CI
 
 - **هارنس تست:** `node tests/run-tests.mjs` — `core.js` واقعی را با استاب DOM/Dexie/localStorage در `vm` اجرا می‌کند (ایمپورت اتمیک/O(n) و ریست فایل، نگاشت صف تماشا در بک‌آپ، ذخیرهٔ تنظیمات رفتاری، درخواست‌های پشت‌سرهم بازیگر، نشان IMDb و هلپر امتیاز IMDb، ارقام `fmtNum`، Escape برای بالاترین overlay، هماهنگی کامنت نسخه، نکته‌های `poster_app.py`، ساختار `style.css` — فهرست مطالب/۲۰ بخش/انتخابگرها، ساختار `ui.js` — فهرست مطالب/۲۳ بخش/۷۲ تابع/۶۵ window export/جای بلوک‌ها، ساختار `core.js` — فهرست مطالب/۲۵ بخش/۸۲ تابع/۲۶ window export/۴۵ متغیر سراسری/جای بلوک‌ها، ساختار `index.html` — فهرست مطالب/۲۰ بخش/۱۹۶ id، ساختار `poster_app.py` — فهرست مطالب/۱۰ بخش/۱۷ متد، و ساختار خود `tests/run-tests.mjs` — فهرست مطالب/۲۰ بخش/۳۸+ تست).
-- **CI:** ورکفلو «Tests» روی هر push به `main` (`.github/workflows/tests.yml`): `node --check core.js ui.js tests/run-tests.mjs` + `python3 -m py_compile poster_app.py` + اجرای تست‌ها.
+- **CI:** ورک‌فلو «Tests» روی push به `main` و شاخه‌های توسعه و `workflow_dispatch` (`.github/workflows/tests.yml`): `node --check` + `python3 -m py_compile` + `node tests/run-tests.mjs` + `python3 tests/test_poster_app_behavior.py` + `python3 tests/test_clean_package.py`.
 - تست‌های UI واقعی/Dexie واقعی همان `regression-checklist.md` روی ویندوز است.
 
 ## نکته‌ها

@@ -4,6 +4,16 @@
 
 ---
 
+## 🟢 v4.20.1 — بستهٔ تمیز انتشار برای اشتراک‌گذاری
+
+- [ ] CI: workflow «Tests» روی همین commit سبز است (۷۵ تست Node + ۹ تست رفتاری پایتون + ۴ تست بستهٔ تمیز PASS)
+- [ ] workflow «Publish clean release package» روی انتشار همین نسخه سبز است و `WatchArchive-v4.20.1-clean.zip` به Release پیوست شده است
+- [ ] ZIP تمیز در پوشهٔ `WatchArchive/` فقط شامل `index.html`، `core.js`، `ui.js`، `style.css`، `poster_app.py` و `data/` باشد؛ خبری از `tests/`، `tools/`، `.github/`، `.freemilk/`، `.gitignore`، `README.md`، `CHANGELOG.md`، `manifesto.md`، `regression-checklist.md` و `data/posters`/`data/actor-posters` نباشد
+- [ ] `index.html` داخل پوشهٔ استخراج‌شده در Edge/Chrome باز شود و نسخهٔ `v4.20.1` را نشان دهد و کار کند
+- [ ] workflow «Build poster_app EXE» هم مثل قبل `WatchArchive-PosterApp-v4.20.1.exe` را پیوست کند
+
+---
+
 ## 🟢 v4.20.0 — قفل تک‌تب، گزارش تفصیلی ترمیم بک‌آپ و هماهنگی تاریخ ساخت
 
 - [ ] CI: workflow «Tests» روی همین commit سبز است (۷۴ تست Node + ۹ تست رفتاری پایتون PASS)

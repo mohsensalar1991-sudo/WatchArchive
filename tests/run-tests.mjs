@@ -2288,6 +2288,37 @@ function testPosterAppExePackaging() {
   }
 }
 
+function testCleanReleasePackageWiring() {
+  const wf = readFileSync(path.join(rootDir, '.github', 'workflows', 'clean-release-package.yml'), 'utf8');
+  for (const needle of [
+    'release:',
+    'types: [published]',
+    'workflow_dispatch:',
+    'permissions:',
+    'contents: write',
+    'tools/build_clean_package.py --output-dir dist',
+    'actions/upload-artifact@v4',
+    'gh release upload "$RELEASE_TAG" "$ZIP_PATH"'
+  ]) {
+    if (!wf.includes(needle)) throw new Error(`clean-release-package.yml: «${needle}» لازم است (v4.20.1)`);
+  }
+  if (!wf.includes('github.event.release.tag_name')) {
+    throw new Error('clean-release-package.yml: باید نسخه/تگ انتشار را برای build و upload تشخیص دهد (v4.20.1)');
+  }
+  const script = readFileSync(path.join(rootDir, 'tools', 'build_clean_package.py'), 'utf8');
+  for (const needle of ['index.html', 'core.js', 'ui.js', 'style.css', 'poster_app.py', 'EXCLUDED_DATA_DIRS', 'zipfile', 'WatchArchive-v']) {
+    if (!script.includes(needle)) throw new Error(`tools/build_clean_package.py: «${needle}» لازم است (v4.20.1)`);
+  }
+  const testsWf = readFileSync(path.join(rootDir, '.github', 'workflows', 'tests.yml'), 'utf8');
+  if (!testsWf.includes('python3 tests/test_clean_package.py') || !testsWf.includes('python3 -m py_compile tools/build_clean_package.py')) {
+    throw new Error('tests.yml: تست‌های بستهٔ تمیز باید در CI اجرا شوند (v4.20.1)');
+  }
+  const pyTest = readFileSync(path.join(rootDir, 'tests', 'test_clean_package.py'), 'utf8');
+  for (const forbidden of ['README.md', 'CHANGELOG.md', 'manifesto.md', 'regression-checklist.md', '.github/', 'tests/', 'tools/']) {
+    if (!pyTest.includes(forbidden)) throw new Error(`test_clean_package.py: بررسی حذف «${forbidden}» از بستهٔ تمیز لازم است (v4.20.1)`);
+  }
+}
+
 function testPosterAppFrozenOutputDir() {
   const py = readFileSync(path.join(rootDir, 'poster_app.py'), 'utf8');
   if (!/^def _app_base_dir\(\):/m.test(py)) {
@@ -2977,6 +3008,7 @@ const tests = [
   ['کامنت نسخهٔ خط اول فایل‌ها با APP_VERSION هماهنگ است', testVersionCommentsSynced],
   ['README: حذف «رمزگذاری کامل» + فرمت APP_BUILD_DATE', testReleaseReadmeAndBuildDate],
   ['APP_BUILD_DATE باید با تاریخ همان نسخه در CHANGELOG یکی باشد', testBuildDateMatchesChangelog],
+  ['انتشار: بستهٔ تمیز باید در هر Release/pre-release ساخته و پیوست شود و CI تستش کند', testCleanReleasePackageWiring],
   ['poster_app.py: سه نکته (چک‌باکس فرزند، Tk var در Main Thread، حجم/Content-Type)', testPosterAppNotes],
   ['ایمپورت: انتخاب دوبارهٔ همان فایل باید کار کند (ریست input.value)', testImportDataResetsInput],
   ['تنظیمات: saveBehaviorSettings باید مستقل ذخیره کند (بدون اعتبارسنجی نمایشی)', testSaveBehaviorSettingsOwnSave],

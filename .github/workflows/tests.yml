@@ -33,7 +33,11 @@ jobs:
         run: |
           python3 -m py_compile poster_app.py
           python3 -m py_compile tests/test_poster_app_behavior.py
+          python3 -m py_compile tests/test_clean_package.py
+          python3 -m py_compile tools/build_clean_package.py
       - name: Run tests
         run: node tests/run-tests.mjs
       - name: Run poster_app behavior tests
         run: python3 tests/test_poster_app_behavior.py
+      - name: Run clean package behavior tests
+        run: python3 tests/test_clean_package.py
